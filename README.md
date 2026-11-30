@@ -24,6 +24,14 @@
 
 1.1.5 包含灵动岛剪贴板历史与文件暂存、桌面组件多开、番茄钟、倒数日、时光和桌面音乐系统媒体控制。源码中保留三款时钟皮肤使用的四个字体文件；其授权范围说明见 [`THIRD-PARTY.md`](THIRD-PARTY.md)。已签名安装包仍为原发版构建。
 
+## 软件展示
+
+![Lume 桌面组件、启动台与 Dock 界面](showcase/lume-desktop-software-overview.png)
+
+![Lume Dock 交互演示](showcase/lume-desktop-dock-motion.gif)
+
+![Lume 桌面界面交互演示](showcase/lume-desktop-wide-motion.gif)
+
 ## 许可
 
 Copyright (C) 2026 Lume 作者
