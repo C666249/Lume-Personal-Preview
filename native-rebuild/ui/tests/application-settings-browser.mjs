@@ -17,7 +17,7 @@ fs.mkdirSync(output,{recursive:true});
 function installNativeFixture(initialSettings={}) {
   const listeners=new Set(),commands=[];
   const settingsOverrides=initialSettings;
-  let settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',balancedMode:true,autostart:false,
+  let settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:'dark-violet',balancedMode:true,autostart:false,
     busy:false,error:'',update:{status:'idle',version:'',progress:0},...settingsOverrides};
   let account={version:1,type:'account-state',revision:1,status:'signed-in',busy:false,error:'',
     profile:{id:'test-user',displayName:'测试用户',avatarUrl:'',vip:true,vipExpiresAt:'2030-01-01T00:00:00Z'}};
@@ -74,7 +74,8 @@ const results=[],errors=[],remoteRequests=[];
 try {
   browser=await chromium.launch({headless:true,channel:'msedge'});
   for(const viewport of [{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:800,height:600},{width:680,height:864}]) {
-    const page=await browser.newPage({viewport});
+    // Exercise settings state deterministically; shared transitions have their own real-browser suite.
+    const page=await browser.newPage({viewport,reducedMotion:'reduce'});
     page.setDefaultTimeout(10000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',request=>{if(!request.url().startsWith('http://127.0.0.1:')&&!request.url().startsWith('data:'))remoteRequests.push(request.url());});
@@ -112,13 +113,13 @@ try {
       profile:{id:'test-user',displayName:'测试用户',avatarUrl:'',vip:true,vipExpiresAt:'2030-01-01T00:00:00Z'}}));
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),
       ['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css',
-        'island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css']);
+        'island-notifications.css','island-tools.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css','theme.css']);
     await page.locator('[data-titlebar-settings]').click();
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:['C:/Games/Example.exe']}));
     assert.equal(await page.locator('[data-game-settings]').count(),0);
     assert.equal(await page.locator('[data-setting="balancedMode"]').isVisible(),true);
     await page.evaluate(()=>harness.settingsSnapshot({gamePrograms:[]}));
-    for(const section of ['general','user','autostart',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about']) {
+    for(const section of ['general','user',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about']) {
       await page.locator(`button[data-settings-section="${section}"]`).click();
       const geometry=await page.evaluate(section=>{
         const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
@@ -127,9 +128,30 @@ try {
           panel:box(`[data-settings-panel="${section}"]`),horizontalOverflow:panel.scrollWidth>panel.clientWidth,
           avatar:section==='user'?box('.application-account__avatar-frame'):null};
       },section);
-      assert.equal(geometry.nav.width,viewport.width<=800?190:220);
+      const expectedNav=viewport.width<=820?60:Math.max(168,(viewport.width-40)*.16);
+      assert.ok(Math.abs(geometry.nav.width-expectedNav)<1,'application settings use the shared responsive sidebar ratio');
       assert.equal(geometry.titlebar.height,35);
       assert.equal(geometry.horizontalOverflow,false,`${viewport.width}/${section} 横向溢出`);
+      const back=await page.locator('[data-settings-back]').boundingBox();
+      assert.equal(back.width,46);assert.equal(back.height,35);assert.equal(back.y,0);
+      if(section==='general') {
+        const surface=await page.locator(`[data-settings-panel="${section}"]`).evaluate(panel=>({
+          descriptions:panel.querySelectorAll('.application-settings__description').length,
+          cards:[...panel.querySelectorAll('.application-settings__field')].map(card=>{
+            const box=card.getBoundingClientRect(),style=getComputedStyle(card);
+            return {width:box.width,radius:parseFloat(style.borderRadius),background:style.backgroundColor};
+          }),
+          width:panel.clientWidth,
+          switches:[...panel.querySelectorAll('[role="switch"]')].map(control=>{
+            const box=control.getBoundingClientRect();return {width:box.width,height:box.height};
+          }),
+        }));
+        assert.equal(surface.descriptions,0,'general omits the explanatory small text');
+        assert.equal(surface.cards.length,6);
+        for(const card of surface.cards){assert.ok(Math.abs(card.width-surface.width)<1);assert.equal(card.radius,viewport.width<=820?22:26);assert.equal(card.background,'rgb(25, 27, 32)');}
+        for(const control of surface.switches){assert.equal(control.width,34);assert.equal(control.height,20);}
+        geometry.surface=surface;
+      }
       if(section==='user') {
         assert.equal(geometry.avatar.width,88);assert.equal(geometry.avatar.height,88);
         await page.screenshot({path:path.join(output,`${viewport.width}-account-avatar.png`),
@@ -145,6 +167,7 @@ try {
         await page.screenshot({path:path.join(output,`${viewport.width}-account-menu.png`)});
         await page.keyboard.press('Escape');
       }
+      if(section==='support') assert.equal(await page.locator('[data-support-note]').count(),0);
       if(section==='diagnostics') {
         assert.equal(await page.locator('[data-diagnostic-field="summary"]').isVisible(),true);
         assert.match(await page.locator('[data-diagnostic-field="summary"]').getAttribute('placeholder'),/现象|context/i);
@@ -213,8 +236,8 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.lume-titlebar__login').evaluate(e=>document.activeElement===e),true);
     await page.locator('.lume-titlebar__login').click();
-    await page.locator('.application-settings__title-row h1').click();
-    assert.equal(await page.locator('[data-lume-account-menu]').isVisible(),false);
+    await page.locator('[data-settings-heading]').click({position:{x:5,y:5}});
+    await page.locator('[data-lume-account-menu]').waitFor({state:'hidden'});
     await page.evaluate(()=>harness.navigate('user'));
     await page.locator('[data-account-action="logout"]').click();
     assert.equal(await page.locator('.lume-titlebar__login').getAttribute('aria-disabled'),'true',
@@ -287,6 +310,38 @@ try {
   assert.match(await restored.locator('[data-settings-message]').textContent(),/wallpaper.*policy/i);
   await restored.screenshot({path:path.join(output,'960-en-restored-error.png')});
   await restored.close();
+  const fixedTheme=await browser.newPage({viewport:{width:1280,height:720},reducedMotion:'reduce',colorScheme:'light'});
+  fixedTheme.on('pageerror',e=>errors.push(e.message));
+  await fixedTheme.addInitScript(installNativeFixture,{language:'zh-TW',uiTheme:'light-blue'});
+  let releaseEntry;
+  const entryReady=new Promise(resolve=>{releaseEntry=resolve;});
+  await fixedTheme.route('**/app.js',async route=>{await entryReady;await route.continue();});
+  try {
+    await fixedTheme.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'commit'});
+    await fixedTheme.waitForFunction(()=>document.querySelector('#app')&&getComputedStyle(document.querySelector('#app')).backgroundColor==='rgb(18, 18, 18)');
+    const firstPaint=await fixedTheme.evaluate(()=>({
+      theme:document.documentElement.dataset.uiTheme,
+      declaredScheme:document.querySelector('meta[name="color-scheme"]').content,
+      scheme:getComputedStyle(document.documentElement).colorScheme,
+      page:getComputedStyle(document.querySelector('#app')).backgroundColor,
+    }));
+    assert.deepEqual(firstPaint,{theme:'dark-violet',declaredScheme:'dark',scheme:'dark',page:'rgb(18, 18, 18)'});
+  } finally {releaseEntry();}
+  await fixedTheme.waitForFunction(()=>document.documentElement.lang==='zh-TW');
+  await fixedTheme.locator('[data-titlebar-settings]').click();
+  assert.equal(await fixedTheme.locator('[data-settings-heading]').textContent(),'通用');
+  assert.equal(await fixedTheme.locator('[data-settings-text="language"]').textContent(),'語言');
+  assert.equal(await fixedTheme.locator('[data-setting="uiTheme"], [data-settings-text="uiTheme"]').count(),0);
+  await fixedTheme.evaluate(()=>harness.settingsSnapshot({uiTheme:'light-blue',balancedMode:false}));
+  assert.equal(await fixedTheme.locator('[data-setting="balancedMode"]').isChecked(),false);
+  assert.deepEqual(await fixedTheme.evaluate(()=>({
+    theme:document.documentElement.dataset.uiTheme,
+    scheme:getComputedStyle(document.documentElement).colorScheme,
+    accent:getComputedStyle(document.documentElement).getPropertyValue('--beauty-accent').trim(),
+    themeCommands:harness.commands.filter(command=>command?.action==='uiTheme').length,
+  })),{theme:'dark-violet',scheme:'dark',accent:'#5b7bea',themeCommands:0});
+  await fixedTheme.screenshot({path:path.join(output,'1280-zh-TW-ink-night.png')});
+  await fixedTheme.close();
   const scalePage=await browser.newPage({viewport:{width:1536,height:864}});
   scalePage.on('pageerror',e=>errors.push(e.message));
   await scalePage.addInitScript(installNativeFixture,{interfaceScale:75});
@@ -297,8 +352,12 @@ try {
   await slider.waitFor({state:'visible'});
   await scalePage.waitForFunction(()=>document.querySelector('#application-interface-scale').getAttribute('aria-disabled')==='false');
   assert.deepEqual(await slider.evaluate(node=>[node.min,node.max,node.step,node.value]),['50','75','1','75']);
-  assert.equal(await scalePage.evaluate(()=>document.querySelector('[data-setting="language"]').closest('.application-settings__field')
-    .nextElementSibling.hasAttribute('data-interface-scale-control')),true,'scale control immediately follows language');
+  assert.deepEqual(await scalePage.evaluate(()=>{
+    const language=document.querySelector('[data-setting="language"]').closest('.application-settings__field');
+    const startup=language.nextElementSibling;
+    return [startup.querySelector('[data-setting="autostart"]')!==null,
+      startup.nextElementSibling.hasAttribute('data-interface-scale-control')];
+  }),[true,true],'startup follows language, then scale');
   await number.fill('49');await number.press('Enter');
   assert.equal(await number.inputValue(),'75','invalid numeric input restores the confirmed scale');
   await scalePage.evaluate(()=>{harness.simulateScale=true;harness.commands.length=0;});

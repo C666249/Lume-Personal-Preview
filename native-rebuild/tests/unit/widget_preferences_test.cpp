@@ -22,6 +22,17 @@ int main(){
             !restored.enabled&&!restored.locked&&restored.solid&&restored.panelColor==0x123456,
             "all shared widget geometry color and explicit false choices survive roundtrip");
     }
+    {
+        const std::string head="{\"version\":1,\"enabled\":true,\"locked\":false,\"material\":\"";
+        const std::string tail="\",\"placed\":true,\"x\":7,\"y\":8,\"width\":400,\"height\":300}";
+        Preferences liquid,earlier;liquid.frosted=earlier.frosted=true;std::string again;
+        Expect(Decode(head+"liquid-glass"+tail,liquid,limits)&&Decode(head+"liquid-glass-studio"+tail,earlier,limits)&&
+            !earlier.frosted&&!earlier.solid&&earlier.frosted==liquid.frosted&&earlier.solid==liquid.solid&&
+            earlier.enabled==liquid.enabled&&earlier.locked==liquid.locked&&earlier.placed==liquid.placed&&
+            earlier.x==liquid.x&&earlier.y==liquid.y&&earlier.width==liquid.width&&earlier.height==liquid.height&&
+            earlier.panelColor==liquid.panelColor,"the earlier liquid-glass-studio name decodes as liquid-glass");
+        Expect(Encode(earlier,again,limits)&&again==head+"liquid-glass"+tail,"liquid-glass-studio is never written back");
+    }
     Expect(!Decode(text+"x",decoded,limits)&&decoded.x==saved.x,"invalid input never changes destination");
     auto duplicate=text;duplicate.insert(1,"\"enabled\":true,");
     Expect(!Decode(duplicate,decoded,limits),"duplicate keys rejected");

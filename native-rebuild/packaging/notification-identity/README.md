@@ -28,7 +28,7 @@
 
 制作 MSIX 时，使用构建输出 `notification-identity/AppxManifest.xml`，并将 `Assets` 保持在清单旁的包内 `Assets` 路径；使用独立身份包制作工具和生产签名流程。此目录不附带证书、私钥、未签名 MSIX，也不自动信任任何签名。清单声明 `runFullTrust`、`userNotificationListener`、`unvirtualizedResources` 和 `graphicsCaptureWithoutBorder`；HKCU/AppData 写入虚拟化被禁用，保持现有设置位置。现有同名包必须 Publisher 和实际外部位置匹配。回装旧版时，若已有更高版本的正式身份，脚本会检查包状态和已注册清单中的应用入口及所需能力，检查通过后直接复用。
 
-`graphicsCaptureWithoutBorder` 用于现有玻璃材质的 Windows Graphics Capture 无边框权限，与 `userNotificationListener` 消息读取权限彼此独立。能力声明只描述应用需要的权限，不代表用户已授权；身份构建、注册和安装脚本均不调用 `RequestAccessAsync` 或修改系统权限。运行时只有系统已允许无边框捕获才启动玻璃采样，未授权、撤权或系统不支持时使用非采样材质回退，避免因添加通知身份而显示捕获边框。制作和部署验证均拒绝缺少任一所需能力的身份包。
+`graphicsCaptureWithoutBorder` 用于现有玻璃材质的 Windows Graphics Capture 无边框权限，与 `userNotificationListener` 消息读取权限彼此独立。能力声明只描述应用需要的权限，不代表用户已授权；身份构建、注册和安装脚本均不调用 `RequestAccessAsync` 或修改系统权限。运行时只有系统已允许无边框捕获才启动玻璃采样；带包身份的进程处于 UserPromptRequired 时，材质引擎每进程向系统申请一次（`platform/windows/material/capture_access.h`），允许后启动。已拒绝、撤权或系统不支持时使用非采样材质回退，避免因添加通知身份而显示捕获边框。制作和部署验证均拒绝缺少任一所需能力的身份包。
 
 自动注册范围是标准交互安装，以及保留原用户令牌的同用户静默升级。安装器同步执行注册，成功后才执行Shell的`[Run]`项；失败会明确记录／提示并阻止自动启动。SYSTEM、服务账户和session 0会被拒绝；注册账户SID还必须与WTS返回的本会话登录用户SID一致，防止RunAs其他管理员冒充原用户。同一用户的UAC提权不会仅因提权被拒绝。其他Windows账户首次启动、企业系统部署等仍需另行安排每用户注册，不能宣称全机账户均已完成。2026-11-10本机已备份并移除旧开发身份、隔离客户端数据，使用真实签名安装器完成原用户自动注册与未登录首启，用户确认QQ自然消息正常；全新Windows账户／系统、升级、卸载及首次授权矩阵仍未完成。
 

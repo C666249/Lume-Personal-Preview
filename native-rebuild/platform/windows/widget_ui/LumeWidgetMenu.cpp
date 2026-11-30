@@ -36,7 +36,10 @@ enum class MenuKind
 	OrganizerDeletion,
 	DockSystemIcons,
 	TimeStyle,
-	SpectrumStyle
+	SpectrumStyle,
+	WeatherStyle,
+	PerformanceStyle,
+	PanelStyle
 };
 
 enum class MenuIcon
@@ -72,6 +75,7 @@ struct OrganizerMenuOptions {
 	bool collapsed = false;
 	bool list = false;
 	bool canDelete = false;
+	bool canRemove = false;
 };
 
 struct MenuState
@@ -100,6 +104,8 @@ struct MenuState
 	bool frosted = false;
 	int calendarTheme = 0;
 	int timeStyle = 0;
+	// The time widget's material (0 none, 1 liquid, 2 frosted); -1 elsewhere.
+	int clockMaterial = -1;
 	OrganizerMenuOptions organizer;
 	bool childOpen = false;
 	bool parentHoverArmed = false;
@@ -114,12 +120,11 @@ void AddRootItems(MenuState* state)
 {
 	state->items =
 	{
+		{ L"新建时间", LumeWidgetMenu::CreateCommand, MenuKind::Root, MenuIcon::Create },
 		{ L"\u65f6\u95f4\u6837\u5f0f", 0, MenuKind::TimeStyle, MenuIcon::Color },
-		{ L"\u5927\u5c0f", 0, MenuKind::Size, MenuIcon::Size },
-		{ L"\u4f4d\u7f6e", 0, MenuKind::Position, MenuIcon::Position },
+		{ L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
+		// 大小, 位置 and 组件颜色 are on the settings page.
 		{ L"", 0, MenuKind::Root, MenuIcon::None, true },
-		{ L"\u7ec4\u4ef6\u989c\u8272", IDM_LUME_WIDGET_COLOR,
-			MenuKind::Root, MenuIcon::Color },
 		{ L"\u6253\u5f00\u8bbe\u7f6e", 11,
 			MenuKind::Root, MenuIcon::Settings },
 		{ L"\u9501\u5b9a\u4f4d\u7f6e", IDM_LUME_WIDGET_LOCK,
@@ -181,6 +186,14 @@ void AddMaterialItems(MenuState* state)
 	const bool calendar = state->timeStyle == kCalendarMaterialGlass || state->timeStyle == kCalendarMaterialSolid;
 	const bool solid = state->timeStyle == kCalendarMaterialSolid;
 	state->items.clear();
+	if (state->clockMaterial >= 0)
+	{
+		// The card clocks (style 7 and up) always sit on a material.
+		if (state->timeStyle < 7) state->items.push_back({ L"无材质", kMaterialNoneCommand, MenuKind::Material, MenuIcon::None, false, state->clockMaterial == 0 });
+		state->items.push_back({ L"液态玻璃", 8, MenuKind::Material, MenuIcon::None, false, state->clockMaterial == 1 });
+		state->items.push_back({ L"磨砂玻璃", 9, MenuKind::Material, MenuIcon::None, false, state->clockMaterial == 2 });
+		return;
+	}
 	if (calendar) state->items.push_back({ L"\u666e\u901a", kMaterialSolidCommand, MenuKind::Material, MenuIcon::None, false, solid });
 	state->items.push_back({ L"\u6db2\u6001\u73bb\u7483", 8, MenuKind::Material, MenuIcon::None, false, !none && !solid && !state->frosted });
 	state->items.push_back({ L"\u78e8\u7802\u73bb\u7483", 9, MenuKind::Material, MenuIcon::None, false, !none && !solid && state->frosted });
@@ -191,9 +204,14 @@ void AddCalendarThemeItems(MenuState* state)
 {
 	state->items =
 	{
-		{ L"\u7ecf\u5178", 13, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 0 },
-		{ L"\u8212\u5c55", 14, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 1 },
-		{ L"\u5f85\u529e", 15, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 2 }
+		{ L"样式一", 13, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 0 },
+		{ L"样式二", 14, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 1 },
+		{ L"样式三", 15, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 2 },
+		{ L"样式四", 16, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 3 },
+		{ L"样式五", LumeWidgetMenu::CalendarSquareCommand, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 4 },
+		{ L"样式六", LumeWidgetMenu::CalendarSquareCommand + 1, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 5 },
+		{ L"样式七", LumeWidgetMenu::CalendarSquareCommand + 2, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 6 },
+		{ L"样式八", LumeWidgetMenu::CalendarSquareCommand + 3, MenuKind::CalendarTheme, MenuIcon::None, false, state->calendarTheme == 7 }
 	};
 }
 
@@ -203,7 +221,15 @@ void AddTimeStyleItems(MenuState* state)
 	{
 		{ L"\u6837\u5f0f\u4e00", 15, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 0 },
 		{ L"\u6837\u5f0f\u4e8c", 16, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 1 },
-		{ L"\u6837\u5f0f\u4e09", 17, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 2 }
+		{ L"\u6837\u5f0f\u4e09", 17, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 2 },
+		// Commands stay 15 + clock::Style; the two retired styles (18, 19) are not listed.
+		{ L"\u6837\u5f0f\u56db", 20, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 5 },
+		{ L"\u6837\u5f0f\u4e94", 21, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 6 },
+		{ L"时钟·经典", 22, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 7 },
+		{ L"时钟·数字", 23, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 8 },
+		{ L"时钟·简约", 24, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 9 },
+		{ L"时钟·方形", 25, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 10 },
+		{ L"时钟·城市", 26, MenuKind::TimeStyle, MenuIcon::None, false, state->timeStyle == 11 }
 	};
 }
 
@@ -217,9 +243,47 @@ void AddSpectrumStyleItems(MenuState* state)
 	};
 }
 
+// The weather widget's current style (1 to 4) while its menu is open.
+int weatherMenuStyle = 0;
+void AddWeatherStyleItems(MenuState* state)
+{
+	const UINT first = LumeWidgetMenu::WeatherStyleCommand;
+	state->items =
+	{
+		{ L"样式一", first, MenuKind::WeatherStyle, MenuIcon::None, false, weatherMenuStyle == 1 },
+		{ L"样式二", first + 1, MenuKind::WeatherStyle, MenuIcon::None, false, weatherMenuStyle == 2 },
+		{ L"样式三", first + 2, MenuKind::WeatherStyle, MenuIcon::None, false, weatherMenuStyle == 3 },
+		{ L"样式四", first + 3, MenuKind::WeatherStyle, MenuIcon::None, false, weatherMenuStyle == 4 }
+	};
+}
+
+// The performance widget's current style (1 or 2) while its menu is open.
+int performanceMenuStyle = 0;
+void AddPerformanceStyleItems(MenuState* state)
+{
+	const UINT first = LumeWidgetMenu::PerformanceStyleCommand;
+	state->items =
+	{
+		{ L"样式一", first, MenuKind::PerformanceStyle, MenuIcon::None, false, performanceMenuStyle == 1 },
+		{ L"样式二", first + 1, MenuKind::PerformanceStyle, MenuIcon::None, false, performanceMenuStyle == 2 },
+		{ L"样式三", first + 2, MenuKind::PerformanceStyle, MenuIcon::None, false, performanceMenuStyle == 3 }
+	};
+}
+
+// The styles of the widget whose ShowPanel menu is open, and the one in use (from 1).
+std::vector<std::wstring> panelMenuStyles;
+int panelMenuStyle = 0;
+void AddPanelStyleItems(MenuState* state)
+{
+	state->items.clear();
+	for (std::size_t index = 0; index < panelMenuStyles.size(); ++index)
+		state->items.push_back({ panelMenuStyles[index], LumeWidgetMenu::PanelStyleCommand + static_cast<UINT>(index),
+			MenuKind::PanelStyle, MenuIcon::None, false, panelMenuStyle == static_cast<int>(index) + 1 });
+}
+
 bool IsActionSubmenu(MenuKind kind)
 {
-	return kind == MenuKind::DockSystemIcons || kind == MenuKind::SpectrumStyle || kind == MenuKind::Material || kind == MenuKind::CalendarTheme ||
+	return kind == MenuKind::PanelStyle || kind == MenuKind::PerformanceStyle || kind == MenuKind::WeatherStyle || kind == MenuKind::DockSystemIcons || kind == MenuKind::SpectrumStyle || kind == MenuKind::Material || kind == MenuKind::CalendarTheme ||
 		kind == MenuKind::OrganizerDisplay || kind == MenuKind::OrganizerDeletion || kind == MenuKind::TimeStyle;
 }
 
@@ -426,7 +490,7 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	int x, int y, int scalePercent, bool locked,
 	const std::vector<MenuItem>* rootItems = nullptr, bool frosted = false,
 	int calendarTheme = 0, int timeStyle = 0, bool compact = false,
-	LumeWidgetMenu::Scope scope = LumeWidgetMenu::Scope::Desktop, OrganizerMenuOptions organizer = {});
+	LumeWidgetMenu::Scope scope = LumeWidgetMenu::Scope::Desktop, OrganizerMenuOptions organizer = {}, int clockMaterial = -1);
 
 void OpenSubmenu(MenuState* state, int index)
 {
@@ -439,7 +503,7 @@ void OpenSubmenu(MenuState* state, int index)
 	ClientToScreen(state->window, &child);
 	const UINT command = ShowPopup(state->window, child, item.submenu,
 		state->x, state->y, state->scalePercent, state->locked, item.children.empty() ? nullptr : &item.children,
-		state->frosted, state->calendarTheme, state->timeStyle, false, state->scope, state->organizer);
+		state->frosted, state->calendarTheme, state->timeStyle, false, state->scope, state->organizer, state->clockMaterial);
 	state->childOpen = false;
 	if (command)
 	{
@@ -692,7 +756,7 @@ bool RegisterWindowClass()
 UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	int x, int y, int scalePercent, bool locked,
 	const std::vector<MenuItem>* rootItems, bool frosted, int calendarTheme, int timeStyle, bool compact,
-	LumeWidgetMenu::Scope scope, OrganizerMenuOptions organizer)
+	LumeWidgetMenu::Scope scope, OrganizerMenuOptions organizer, int clockMaterial)
 {
 	if (!RegisterWindowClass()) return 0;
 	// Own the graphics lifetime as well as the modal window. Some callers
@@ -720,6 +784,7 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	state.frosted = frosted;
 	state.calendarTheme = calendarTheme;
 	state.timeStyle = timeStyle;
+	state.clockMaterial = clockMaterial;
 	state.organizer = organizer;
 	state.compact = compact && kind == MenuKind::Root;
 	state.rowHeight = state.compact ? 30 : kind == MenuKind::Root ? kRootRowHeight : kSubmenuRowHeight;
@@ -732,6 +797,9 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	else if (kind == MenuKind::CalendarTheme) AddCalendarThemeItems(&state);
 	else if (kind == MenuKind::TimeStyle) AddTimeStyleItems(&state);
 	else if (kind == MenuKind::SpectrumStyle) AddSpectrumStyleItems(&state);
+	else if (kind == MenuKind::WeatherStyle) AddWeatherStyleItems(&state);
+	else if (kind == MenuKind::PerformanceStyle) AddPerformanceStyleItems(&state);
+	else if (kind == MenuKind::PanelStyle) AddPanelStyleItems(&state);
 	else if (kind == MenuKind::OrganizerDisplay)
 	{
 		state.items = {
@@ -745,7 +813,7 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 	else if (kind == MenuKind::OrganizerDeletion)
 	{
 		state.items = {
-			{L"移除图标", LumeWidgetMenu::OrganizerRemoveIcon},
+			{L"移除图标", LumeWidgetMenu::OrganizerRemoveIcon, MenuKind::Root, MenuIcon::None, false, false, organizer.canRemove},
 			{L"删除图标", LumeWidgetMenu::OrganizerDeleteIcon, MenuKind::Root, MenuIcon::None, false, false, organizer.canDelete}
 		};
 	}
@@ -838,28 +906,23 @@ UINT ShowPopup(HWND owner, POINT position, MenuKind kind,
 }
 
 UINT LumeWidgetMenu::Show(HWND owner, POINT position, int x, int y,
-	int scalePercent, bool locked, int timeStyle)
+	int scalePercent, bool locked, int timeStyle, int material)
 {
 	return ShowPopup(owner, position, MenuKind::Root,
-		x, y, scalePercent, locked, nullptr, false, false, timeStyle);
+		x, y, scalePercent, locked, nullptr, false, false, timeStyle, false, Scope::Desktop, {}, material);
 }
 
 UINT LumeWidgetMenu::ShowActions(HWND owner, POINT position, bool canRefresh,
 	bool canCreate, bool compact, bool list, bool frosted, bool canMaterial,
-	bool locked, bool canCalendarTheme, int calendarTheme, bool solid)
+	bool locked, bool canCalendarTheme, int calendarTheme, bool solid, const wchar_t* createLabel)
 {
 	std::vector<MenuItem> items;
+	if (createLabel)
+		items.push_back({ createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
 	if (canCalendarTheme)
-		items.push_back({ L"\u65e5\u5386\u4e3b\u9898", 0, MenuKind::CalendarTheme, MenuIcon::Color });
+		items.push_back({ L"\u65e5\u5386\u6837\u5f0f", 0, MenuKind::CalendarTheme, MenuIcon::Color });
 	if (canMaterial)
 		items.push_back({ L"\u6750\u8d28\u8bbe\u7f6e", 0, MenuKind::Material, MenuIcon::Material });
-	if (canCalendarTheme)
-	{
-		// 21 background, 23 text, 22 accent.
-		items.push_back({ L"\u7ec4\u4ef6\u989c\u8272", 21, MenuKind::Root, MenuIcon::Color });
-		items.push_back({ L"\u6587\u5b57\u989c\u8272", 23, MenuKind::Root, MenuIcon::Color });
-		items.push_back({ L"\u5f3a\u8c03\u989c\u8272", 22, MenuKind::Root, MenuIcon::Color });
-	}
 	if (canRefresh)
 		items.push_back({ L"\u5237\u65b0\u5929\u6c14", 2, MenuKind::Root, MenuIcon::Refresh });
 	if (canCreate)
@@ -874,13 +937,64 @@ UINT LumeWidgetMenu::ShowActions(HWND owner, POINT position, bool canRefresh,
 		items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
 	items.push_back({ L"\u6253\u5f00\u8bbe\u7f6e", 11, MenuKind::Root, MenuIcon::Settings });
 	items.push_back({ L"\u9501\u5b9a\u4f4d\u7f6e", 12, MenuKind::Root, MenuIcon::Lock, false, locked });
-	items.push_back({ L"\u6062\u590d\u9ed8\u8ba4", 10, MenuKind::Root, MenuIcon::Reset });
 	items.push_back({ L"\u5173\u95ed\u7ec4\u4ef6", 1, MenuKind::Root, MenuIcon::Close });
 	return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false,
 		&items, frosted, calendarTheme,
 		canCalendarTheme ? (solid ? kCalendarMaterialSolid : kCalendarMaterialGlass) : 0);
 }
-UINT LumeWidgetMenu::ShowSpectrum(HWND owner, POINT position, int style, int scalePercent, bool locked, int x, int y)
+UINT LumeWidgetMenu::ShowWeather(HWND owner, POINT position, int style, bool frosted, bool locked, const wchar_t* createLabel)
+{
+	std::vector<MenuItem> items{
+		{ L"天气样式", 0, MenuKind::WeatherStyle, MenuIcon::Color },
+		{ L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
+		{ L"刷新天气", 2, MenuKind::Root, MenuIcon::Refresh },
+		{ L"", 0, MenuKind::Root, MenuIcon::None, true },
+		{ L"打开设置", 11, MenuKind::Root, MenuIcon::Settings },
+		{ L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked },
+		{ L"关闭组件", 1, MenuKind::Root, MenuIcon::Close }
+	};
+	if (createLabel)
+		items.insert(items.begin(), { createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
+	weatherMenuStyle = style;
+	return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, frosted, 0, 0);
+}
+UINT LumeWidgetMenu::ShowPerformance(HWND owner, POINT position, int style, bool frosted, bool locked, const wchar_t* createLabel)
+{
+	std::vector<MenuItem> items{
+		{ L"性能样式", 0, MenuKind::PerformanceStyle, MenuIcon::Color },
+		{ L"材质设置", 0, MenuKind::Material, MenuIcon::Material },
+		{ L"", 0, MenuKind::Root, MenuIcon::None, true },
+		{ L"打开设置", 11, MenuKind::Root, MenuIcon::Settings },
+		{ L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked },
+		{ L"关闭组件", 1, MenuKind::Root, MenuIcon::Close }
+	};
+	if (createLabel)
+		items.insert(items.begin(), { createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
+	performanceMenuStyle = style;
+	return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, frosted, 0, 0);
+}
+UINT LumeWidgetMenu::ShowPanel(HWND owner, POINT position, const std::vector<PanelEntry>& actions, const wchar_t* styleTitle,
+	const std::vector<std::wstring>& styles, int style, bool frosted, bool locked, const wchar_t* createLabel)
+{
+	std::vector<MenuItem> items;
+	if (createLabel) items.push_back({ createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
+	for (std::size_t index = 0; index < actions.size(); ++index) {
+		const auto icon = actions[index].icon == PanelIcon::Refresh ? MenuIcon::Refresh :
+			actions[index].icon == PanelIcon::Reset ? MenuIcon::Reset : actions[index].icon == PanelIcon::Color ? MenuIcon::Color : MenuIcon::None;
+		items.push_back({ actions[index].label, PanelActionCommand + static_cast<UINT>(index), MenuKind::Root, icon });
+	}
+	if (!actions.empty()) items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
+	items.push_back({ styleTitle, 0, MenuKind::PanelStyle, MenuIcon::Color });
+	items.push_back({ L"材质设置", 0, MenuKind::Material, MenuIcon::Material });
+	items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
+	items.push_back({ L"打开设置", 11, MenuKind::Root, MenuIcon::Settings });
+	items.push_back({ L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked });
+	items.push_back({ L"关闭组件", 1, MenuKind::Root, MenuIcon::Close });
+	panelMenuStyles = styles;
+	panelMenuStyle = style;
+	return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, frosted, 0, 0);
+}
+UINT LumeWidgetMenu::ShowSpectrum(HWND owner, POINT position, int style, int scalePercent, bool locked, int x, int y, const wchar_t* createLabel)
 {
 	std::vector<MenuItem> items{
 		{ L"音频样式", 0, MenuKind::SpectrumStyle, MenuIcon::Color },
@@ -889,12 +1003,10 @@ UINT LumeWidgetMenu::ShowSpectrum(HWND owner, POINT position, int style, int sca
 		{ L"", 0, MenuKind::Root, MenuIcon::None, true },
 		{ L"打开设置", 11, MenuKind::Root, MenuIcon::Settings },
 		{ L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked },
-		{ L"恢复默认", 10, MenuKind::Root, MenuIcon::Reset },
 		{ L"关闭组件", 1, MenuKind::Root, MenuIcon::Close }
 	};
-	// 样式二 is drawn in one colour, chosen as the clock's 组件颜色 is.
-	if (style == 1)
-		items.insert(items.begin() + 3, { L"组件颜色", IDM_LUME_WIDGET_COLOR, MenuKind::Root, MenuIcon::Color });
+	if (createLabel)
+		items.insert(items.begin(), { createLabel, CreateCommand, MenuKind::Root, MenuIcon::Create });
 	return ShowPopup(owner, position, MenuKind::Root, x, y, scalePercent, locked, &items, false, 0, style);
 }
 UINT LumeWidgetMenu::ShowRadial(HWND owner, POINT position, bool frosted)
@@ -904,26 +1016,25 @@ UINT LumeWidgetMenu::ShowRadial(HWND owner, POINT position, bool frosted)
         { L"\u81ea\u5b9a\u4e49\u5feb\u6377\u952e", 13, MenuKind::Root, MenuIcon::Settings },
         { L"", 0, MenuKind::Root, MenuIcon::None, true },
         { L"\u6253\u5f00\u8bbe\u7f6e", 11, MenuKind::Root, MenuIcon::Settings },
-        { L"\u6062\u590d\u9ed8\u8ba4", 10, MenuKind::Root, MenuIcon::Reset },
         { L"\u5173\u95ed\u8f6e\u76d8", 1, MenuKind::Root, MenuIcon::Close }
     };
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, frosted, false);
 }
-UINT LumeWidgetMenu::ShowOrganizer(HWND owner,POINT position,bool collapsed,bool list,bool frosted,bool locked,bool item,bool canDelete)
+UINT LumeWidgetMenu::ShowOrganizer(HWND owner,POINT position,bool collapsed,bool list,bool frosted,bool locked,bool canDelete,bool canRemove)
 {
     std::vector<MenuItem> items{
         {L"显示方式",0,MenuKind::OrganizerDisplay,MenuIcon::Size},
         {L"新建收纳",3,MenuKind::Root,MenuIcon::Create},
         {L"材质设置",0,MenuKind::Material,MenuIcon::Material}
     };
-    if(item)items.push_back({L"删除设置",0,MenuKind::OrganizerDeletion,MenuIcon::Close});
+	items.push_back({L"删除设置",0,MenuKind::OrganizerDeletion,MenuIcon::Close});
     items.insert(items.end(),{
         {L"",0,MenuKind::Root,MenuIcon::None,true},
         {L"打开设置",11,MenuKind::Root,MenuIcon::Settings},
         {L"锁定位置",12,MenuKind::Root,MenuIcon::Lock,false,locked},
         {L"关闭组件",1,MenuKind::Root,MenuIcon::Close}
     });
-    return ShowPopup(owner,position,MenuKind::Root,0,0,100,false,&items,frosted,0,0,false,Scope::Desktop,{collapsed,list,canDelete});
+	return ShowPopup(owner,position,MenuKind::Root,0,0,100,false,&items,frosted,0,0,false,Scope::Desktop,{collapsed,list,canDelete,canRemove});
 }
 
 UINT LumeWidgetMenu::ShowItems(HWND owner, POINT position, const std::vector<Action>& actions, bool compact, Scope scope)
@@ -944,7 +1055,6 @@ UINT LumeWidgetMenu::ShowNotes(HWND owner, POINT position, bool frosted, bool lo
         { L"", 0, MenuKind::Root, MenuIcon::None, true },
         { L"打开设置", 11, MenuKind::Root, MenuIcon::Settings },
         { L"锁定位置", 12, MenuKind::Root, MenuIcon::Lock, false, locked },
-        { L"恢复默认", 10, MenuKind::Root, MenuIcon::Reset },
         { L"关闭便签", 1, MenuKind::Root, MenuIcon::Close }
     };
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items, frosted, false);
@@ -1065,11 +1175,9 @@ UINT LumeWidgetMenu::ShowTodayTodo(HWND owner,POINT position,bool item,bool writ
     }
     items.push_back({L"新建待办",52,MenuKind::Root,MenuIcon::Create,false,false,writable});
     items.push_back({L"材质设置",0,MenuKind::Material,MenuIcon::Material});
-    items.push_back({L"组件颜色",21,MenuKind::Root,MenuIcon::Color});
     items.push_back({L"",0,MenuKind::Root,MenuIcon::None,true});
     items.push_back({L"打开设置",11,MenuKind::Root,MenuIcon::Settings});
     items.push_back({L"锁定位置",12,MenuKind::Root,MenuIcon::Lock,false,locked});
-    items.push_back({L"恢复默认",10,MenuKind::Root,MenuIcon::Reset});
     items.push_back({L"关闭组件",1,MenuKind::Root,MenuIcon::Close});
     return ShowPopup(owner,position,MenuKind::Root,0,0,100,false,&items,frosted,0,
         solid?kCalendarMaterialSolid:kCalendarMaterialGlass);

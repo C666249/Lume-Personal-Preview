@@ -65,6 +65,9 @@ int main(int argc,char** argv){
             Check(restored.Restore()&&nlohmann::json::parse(restored.State())["calendarStyle"]=="chinese-almanac","calendar style survives session restart");
             restored.HandlePage(PageCommand::IslandResetAppearance);
             Check(nlohmann::json::parse(restored.State())["calendarStyle"]=="chinese-almanac","appearance reset retains the chosen calendar style");
+            restored.HandlePage(PageCommand::IslandReset);
+            Check(nlohmann::json::parse(restored.State())["calendarStyle"]=="chinese-almanac",
+                  "settings reset retains the chosen calendar style");
             restored.Shutdown();
         }
         std::filesystem::path output;

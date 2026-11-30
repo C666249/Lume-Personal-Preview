@@ -58,6 +58,11 @@ public:
     MusicDesktopControls& operator=(const MusicDesktopControls&) = delete;
 
     void Update(const music::MusicSnapshot&);
+    // The snapshots that follow are of another program's playback, shown here
+    // but not Lume's own: they are never published to the system media
+    // controls (the system would hand them straight back as "now playing"),
+    // and they cannot be seeked.
+    void SetExternal(bool external);
     bool Configure(const widget::Preferences&);
     // Explicit native material choices are intents before local application.
     // Clearing the handler restores standalone/isolated controls behavior.

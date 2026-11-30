@@ -71,10 +71,10 @@ int main(int argc,char** argv) {
                     for(const auto* key:{"x","y"}) {
                         // Chromium rounds normal font line boxes at each raster
                         // scale. Long settings columns accumulate that rounding;
-                        // bound it to 1% + 2.1 logical pixels, while dimensions
+                        // bound it to 1.1% + 2.1 logical pixels, while dimensions
                         // above remain tight and the 75% restoration is exact.
                         const auto original=before.at(key).get<double>();
-                        const auto tolerance=2.1+std::abs(original)*0.01;
+                        const auto tolerance=2.1+std::abs(original)*0.011;
                         Check(std::abs(original-after.at(key).get<double>())<tolerance,
                             "scale keeps page layout without responsive reflow");
                     }

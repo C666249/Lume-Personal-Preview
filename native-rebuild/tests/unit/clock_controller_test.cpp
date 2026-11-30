@@ -71,7 +71,7 @@ int main() {
     Expect(runtime.appearance.x == 420 && runtime.appearance.y == 260 && runtime.appearance.scale == 170 && runtime.appearance.alpha == 128 && runtime.appearance.locked, "returning style keeps latest position and restores independent appearance");
     const int priorSaves = saves;
     Expect(!controller.Handle({ActionType::Scale,55}) && !controller.Handle({ActionType::Position,32768,0}) &&
-        !controller.Handle({ActionType::Color,-1,20}) && !controller.Handle({ActionType::SelectStyle,3}), "invalid actions rejected");
+        !controller.Handle({ActionType::Color,-1,20}) && !controller.Handle({ActionType::SelectStyle,static_cast<int>(kStyleCount)}), "invalid actions rejected");
     Expect(saves == priorSaves, "invalid changes never saved");
     failSave = true;
     Expect(!controller.Handle({ActionType::Enable,0}), "write failure surfaced");
@@ -85,35 +85,60 @@ int main() {
     runtime.failNext = true;
     Expect(!controller.Handle({ActionType::SelectStyle,2}), "surface failure surfaced");
     Expect(controller.Snapshot().style == "mond" && runtime.style == Style::Mond, "failed surface change restores previous style");
-    for (int style = 0; style < 3; ++style) {
+    for (int style = 0; style < static_cast<int>(kStyleCount); ++style) {
+        if (Retired(static_cast<Style>(style))) { Expect(!controller.Handle({ActionType::SelectStyle,style}), "a retired style cannot be selected"); continue; }
         Expect(controller.Handle({ActionType::SelectStyle,style}) &&
-               controller.Handle({ActionType::Color,0x123456 + style,style * 64}),
+               controller.Handle({ActionType::Color,0x123456 + style,(style * 64) % 256}) &&
+               controller.Handle({ActionType::Scale,170 + style * 10}),
                "customize every style including fully transparent text");
     }
+    Expect(controller.Handle({ActionType::SelectStyle,static_cast<int>(Index(Style::AnalogClassic))}) &&
+           runtime.appearance.material == kMaterialLiquid, "card clocks start on liquid glass");
+    Expect(!controller.Handle({ActionType::Material,kMaterialNone}) && runtime.appearance.material == kMaterialLiquid,
+           "card clocks cannot drop their material");
+    Expect(controller.Handle({ActionType::Material,kMaterialFrosted}) && runtime.appearance.material == kMaterialFrosted &&
+           persisted.clock.profiles[Index(Style::AnalogClassic)].material == kMaterialFrosted, "card material is saved");
+    Expect(controller.Handle({ActionType::SelectStyle,0}) && runtime.appearance.material == kMaterialLiquid,
+           "text styles default to liquid glass too");
+    Expect(controller.Handle({ActionType::Material,kMaterialLiquid}) && runtime.appearance.material == kMaterialLiquid &&
+           !controller.Handle({ActionType::Material,3}) && controller.Handle({ActionType::Material,kMaterialNone}) &&
+           runtime.appearance.material == kMaterialNone, "text styles take every material and reject unknown ones");
     Expect(controller.Handle({ActionType::SelectStyle,1}), "reset from a nondefault style");
+    const auto customized = controller.Snapshot();
     failSave = true;
     Expect(!controller.Handle({ActionType::Reset}) && runtime.style == Style::Mond &&
-           runtime.appearance.customColor && runtime.appearance.alpha == 64 &&
+           runtime.appearance.customColor && runtime.appearance.alpha == 64 && runtime.appearance.scale == 180 &&
            persisted.clock.profiles[0].customColor && persisted.clock.profiles[2].alpha == 128,
            "failed reset save preserves all colors and restores the live appearance");
     failSave = false;
     runtime.failNext = true;
     Expect(!controller.Handle({ActionType::Reset}) && runtime.appearance.customColor &&
            controller.Snapshot().style == "mond", "failed reset render preserves the customized state");
-    Expect(controller.Handle({ActionType::Reset}) && runtime.running && controller.Snapshot().style == "welfare", "original reset keeps enabled and selects welfare");
+    Expect(controller.Handle({ActionType::Reset}) && runtime.running && runtime.style == Style::Mond &&
+           controller.Snapshot().style == "mond" && persisted.clock.style == "mond",
+           "reset keeps the enabled component and selected style");
     for (std::size_t i = 0; i < DefaultProfiles().size(); ++i) {
-        const auto defaults = DefaultProfiles()[i];
+        auto expected = customized.profiles[i];
+        if (i == Index(Style::Mond)) {
+            const auto defaults = DefaultProfiles()[i];
+            expected.scale = defaults.scale;
+            expected.color = defaults.color;
+            expected.alpha = defaults.alpha;
+            expected.customColor = defaults.customColor;
+        }
+        const auto matches = [&](const Appearance& value) {
+            return value.x == expected.x && value.y == expected.y && value.scale == expected.scale &&
+                value.color == expected.color && value.alpha == expected.alpha &&
+                value.customColor == expected.customColor && value.locked == expected.locked;
+        };
         const auto& profile = controller.Snapshot().profiles[i];
-        Expect(profile.color == defaults.color && profile.alpha == defaults.alpha &&
-               profile.customColor == defaults.customColor &&
-               persisted.clock.profiles[i].color == defaults.color &&
-               persisted.clock.profiles[i].alpha == defaults.alpha && !persisted.clock.profiles[i].customColor,
-               "reset restores and saves default colors and opacity for every style");
+        Expect(matches(profile) && matches(persisted.clock.profiles[i]),
+               "reset restores and saves only the selected profile's visual properties");
     }
-    Expect(!runtime.appearance.customColor && runtime.appearance.alpha == 255,
-           "reset immediately removes the custom tint from the runtime");
-    Expect(runtime.appearance.x == 420 && runtime.appearance.y == 260, "reset style keeps current position");
-    Expect(controller.Snapshot().profiles[1].scale == 170, "original reset preserves skin appearance");
+    Expect(!runtime.appearance.customColor && runtime.appearance.alpha == 255 && runtime.appearance.scale == 100,
+           "reset immediately restores the default scale and tint in the runtime");
+    Expect(runtime.appearance.x == 420 && runtime.appearance.y == 260 && runtime.appearance.locked,
+           "reset keeps the current position and lock");
     Expect(controller.Handle({ActionType::Center}) && runtime.centers == 1, "center delegated to display-aware runtime");
     runtime.centered = [&] { controller.Handle({ActionType::Position,100,100}); };
     failSave = true;

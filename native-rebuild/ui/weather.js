@@ -1,7 +1,9 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect} from './settings-frame.js';
+import {settingsFrame,settingsSelect,syncSettingsSelect,settingsReset} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 
+export const weatherStyles=()=>[['1',t('样式一','Style 1')],['2',t('样式二','Style 2')],['3',t('样式三','Style 3')],['4',t('样式四','Style 4')]];
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')]];
 export const weatherCities=[['auto','自动定位'],['beijing','北京'],['shanghai','上海'],['guangzhou','广州'],
   ['shenzhen','深圳'],['hangzhou','杭州'],['chengdu','成都'],['wuhan','武汉'],['nanjing','南京']];
@@ -33,8 +35,10 @@ export function weatherPage(state,tab='settings') {
   const description=t('在桌面显示当前天气。','Display current weather on your desktop.');
   const disabled=state.weatherStatus==='saving',p=state.weather;
   const body=tab==='settings'?
+    `<div class="setting-row"><label for="weather-style">${t('样式','Style')}</label>${settingsSelect('weather-style',t('样式','Style'),p.style||'1',weatherStyles(),disabled)}</div>`+
     `<div class="setting-row"><label for="weather-material">${t('材质设置','Material')}</label>${settingsSelect('weather-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`+
-    `<div class="reset-row"><button class="reset" data-action="weather-reset" ${disabled?'disabled':''}>${t('恢复默认','Restore defaults')}</button></div>`:
+    glassSettingsSection('weather')+
+    `${settingsReset('weather-reset',disabled)}`:
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p><p>${t('组件可拖动、调整大小或锁定，位置随拖动保存。右键菜单或 F5 可刷新天气。退出 Lume 时组件一同关闭。','Drag, resize or lock the widget. Its position is saved when dragged. Refresh weather with the context menu or F5. The widget closes when you exit Lume.')}</p>`+
     `</div>`;
   return settingsFrame({title:t('天气','Weather'),description,tab,body,status:weatherStatus(state),error:state.weatherStatus==='error',scope:'weather'});
@@ -45,6 +49,7 @@ export function syncWeatherControls(root,state) {
     button.classList.toggle('checked',state.weather.enabled);
     button.setAttribute('aria-checked',String(state.weather.enabled));button.disabled=disabled;
   });
+  syncSettingsSelect(root,'weather-style',state.weather.style||'1',weatherStyles(),disabled);
   syncSettingsSelect(root,'weather-material',state.weather.material,materials(),disabled);
   const reset=root.querySelector('[data-action="weather-reset"]');if(reset)reset.disabled=disabled;
   const status=root.querySelector('[data-settings-scope="weather"] .status');

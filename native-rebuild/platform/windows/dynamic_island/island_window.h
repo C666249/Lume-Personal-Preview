@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace lume::platform::windows {
+class IslandToolsData;
 struct IslandPresentation {
     dynamic_island::Media media;
     std::wstring time, date;
@@ -52,7 +53,7 @@ enum class IslandClockStyle { Simple, Progress, Digital, Date, Flip, Pixel };
 enum class IslandCalendarStyle { Default, ChineseAlmanac };
 enum class IslandCountdownStyle { Standard, Violet };
 // Playback includes an idle empty state; active reminders have their own view.
-enum class IslandPage { Music, Reminder };
+enum class IslandPage { Music, Reminder, Clipboard, Files };
 struct IslandTodo {
     std::string id;
     std::wstring title, time;
@@ -91,6 +92,7 @@ struct IslandDisplay {
     IslandAnimationSpeed animationSpeed = IslandAnimationSpeed::Normal;
     IslandBounce bounce = IslandBounce::Normal;
     bool autoHide = true;        // Idle: tuck against the screen top, leaving a sliver to hover.
+    bool autoPopupEnabled = true;  // Surface playback changes and external clipboard copies.
     IslandSize size = IslandSize::Standard;
     IslandMaterial material = IslandMaterial::None;
     IslandShape shape = IslandShape::Capsule;
@@ -115,7 +117,8 @@ inline bool operator==(const IslandDisplay& a, const IslandDisplay& b) {
     return a.expandedWidgets==b.expandedWidgets&&a.screen==b.screen&&a.leftWidget==b.leftWidget&&a.rightWidget==b.rightWidget&&a.hideFullscreen == b.hideFullscreen && a.topmost == b.topmost &&
            a.hoverExpand == b.hoverExpand && a.hoverDelayMs == b.hoverDelayMs &&
            a.animationSpeed == b.animationSpeed && a.bounce == b.bounce && a.size == b.size && a.material == b.material &&
-           a.autoHide == b.autoHide && a.shape == b.shape && a.clockStyle == b.clockStyle && a.calendarStyle == b.calendarStyle &&
+           a.autoHide == b.autoHide && a.autoPopupEnabled == b.autoPopupEnabled &&
+           a.shape == b.shape && a.clockStyle == b.clockStyle && a.calendarStyle == b.calendarStyle &&
            a.countdownDate == b.countdownDate && a.countdownTitle == b.countdownTitle &&
            a.countdownCountUp == b.countdownCountUp &&
            a.countdownReminder == b.countdownReminder && a.countdownStyle == b.countdownStyle &&
@@ -145,12 +148,16 @@ public:
     using EditWidget = std::function<void(dynamic_island::ExpandedWidget,HWND)>;
     IslandWindow(HINSTANCE, Act, std::function<bool()> notificationAllowed = {}, EditWidget = {});
     ~IslandWindow();
+    void SetToolsData(std::shared_ptr<IslandToolsData>);
+    // Reconcile shared tool preferences/data after a management-page command.
+    void RefreshTools();
     bool Start(const widget::Preferences&, const IslandDisplay& = {});
     // Bind this window to one screen; the session owns the all-screen group.
     void SetMonitor(const IslandMonitor&);
     void Stop();
     // Applies new display options; recreates the window when layering changes.
     bool SetDisplay(const IslandDisplay&);
+    void SetAutoPopupEnabled(bool);
     void Update(IslandPresentation);
     // Shared weather readings for the compact widgets.
     void SetWeather(dynamic_island::Weather);

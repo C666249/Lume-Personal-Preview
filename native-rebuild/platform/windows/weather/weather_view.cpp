@@ -3,20 +3,12 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 namespace lume::platform::windows {
-WeatherLayout WeatherLayoutFor(float w,float h){
-    const bool spacious=w>=400&&h>=210;
-    WeatherLayout out;out.left=spacious?25.f:17.f;out.top=spacious?25.f:18.f;
-    out.contentWidth=w-2*out.left;out.hourWidth=(out.contentWidth-25)/6;out.hourHeight=h>=210?85.f:63.f;
-    // The original grid overflows its 53px slot at the default 152px height.
-    // Align-end cannot move the 63px item above the overview + 10px gap.
-    out.hourTop=std::max(out.top+53,h-(spacious?39.f:28.f)-out.hourHeight);
-    return out;
-}
 unsigned WeatherIconResource(int code,bool day){
     if(code<0)return 0;
     if(code==0)return day?6201:6202;
-    if(code<=2)return day?6203:6204;
+    if(code<=2)return day?6203:kWeatherIconCloudyNight;
     if(code==3)return 6204;
     if(code<=48)return 6205;
     if(code<=67||(code>=80&&code<=82))return 6206;
@@ -73,60 +65,88 @@ std::wstring FitWeatherLabel(WidgetCanvas& canvas,const std::wstring& text,float
     return prefix(first);
 }
 namespace {
-void DrawWeatherIcon(WidgetCanvas& canvas,unsigned resource,WidgetRect area){
-    if(resource==6205){
-        // The legacy fog bitmap is an opaque tile; keep the cloud artwork and
-        // separate mist bands so the condition remains readable on glass.
-        if(canvas.ImageResource(6204,{area.x+area.width*.12f,area.y,area.width*.76f,area.height*.62f})){
-            canvas.Rounded({area.x+area.width*.04f,area.y+area.height*.69f,area.width*.92f,area.height*.065f},
-                area.height*.0325f,0xe4e9ee,.95f);
-            canvas.Rounded({area.x+area.width*.14f,area.y+area.height*.88f,area.width*.72f,area.height*.065f},
-                area.height*.0325f,0xe4e9ee,.8f);
-            return;
-        }
-    }else if(resource&&canvas.ImageResource(resource,area))return;
-    // Unknown conditions retain their source label, never an invented forecast.
-    canvas.Rounded({area.x+area.width*.15f,area.y+area.height*.1f,area.width*.7f,area.height*.8f},
-        area.height*.18f,0xffffff,.12f);
-    canvas.Text(L"?",{area.x,area.y+area.height*.12f,area.width,area.height*.75f},
-        area.height*.6f,0xffffff,.9f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
+// The icons are flat shapes drawn in a square of side u, so they stay sharp at
+// every widget size and share one weight and palette.
+constexpr float kPi=3.14159265f;
+constexpr std::uint32_t kSun=0xffc83c,kMoon=0xffe7a3,kCloud=0xffffff,kGreyCloud=0xc9d2dd,kStorm=0xd3dae3,
+    kRain=0x6ccbff,kSnow=0xe3f3ff,kMist=0xe4e9ee;
+struct IconBox {
+    WidgetCanvas& canvas;float x,y,u;
+    float X(float v)const{return x+v*u;}
+    float Y(float v)const{return y+v*u;}
+};
+void Disc(const IconBox& b,float cx,float cy,float r,std::uint32_t rgb){
+    b.canvas.Ellipse({b.X(cx-r),b.Y(cy-r),2*r*b.u,2*r*b.u},rgb,1);
 }
+// A line with round ends; the canvas itself draws flat caps.
+void Capsule(const IconBox& b,float x0,float y0,float x1,float y1,float thickness,std::uint32_t rgb){
+    b.canvas.Line(b.X(x0),b.Y(y0),b.X(x1),b.Y(y1),rgb,1,thickness*b.u);
+    Disc(b,x0,y0,thickness/2,rgb);Disc(b,x1,y1,thickness/2,rgb);
 }
-void DrawWeather(WidgetCanvas& canvas,float w,float h,const WeatherReading& reading,std::string_view city){
-    const auto* data=reading.snapshot?&*reading.snapshot:nullptr;
-    const auto layout=WeatherLayoutFor(w,h);
-    const float left=layout.left,top=layout.top;
-    const auto temp=data?WeatherTemperature(data->temperature):L"--";
-    float x=left;
-    DrawWeatherIcon(canvas,data?WeatherIconResource(data->weatherCode,data->isDay):0,{x,top,47,43});
-    x+=55;
-    const float tempWidth=canvas.MeasureText(temp,32,WidgetTextWeight::Bold);
-    canvas.Text(temp,{x,top+5.5f,tempWidth+1,32},32,0xffffff,1,WidgetTextWeight::Bold);
-    x+=tempWidth+8;
-    const auto* day=data&&!data->forecast.empty()?&data->forecast[0]:nullptr;
-    const auto high=L"H:"+(day?WeatherTemperature(day->high):L"--")+L"°C";
-    const auto low=L"L:"+(day?WeatherTemperature(day->low):L"--")+L"°C";
-    const float rangeWidth=std::max(canvas.MeasureText(high,10),canvas.MeasureText(low,10));
-    canvas.Text(high,{x,top+9.5f,rangeWidth+1,12},10);
-    canvas.Text(low,{x,top+21.5f,rangeWidth+1,12},10);
-    auto name=data?WeatherText(data->cityName):L"当前位置";
-    if(!data)for(const auto& item:weather::Cities())if(city==item.id)name=WeatherText(item.name);
-    const float locationWidth=std::max(0.f,std::min(96.f,w-left-(x+rangeWidth+10)));
-    canvas.Text(FitWeatherLabel(canvas,name,locationWidth),{w-left-locationWidth,top+7,locationWidth,13},10,0xffffff,1,false,WidgetTextAlign::Right);
-    const auto condition=data?WeatherText(data->condition):reading.error==weather::ProviderError::None?L"正在获取":L"暂不可用";
-    canvas.Text(FitWeatherLabel(canvas,condition,locationWidth),
-        {w-left-locationWidth,top+23,locationWidth,13},10,0xffffff,1,false,WidgetTextAlign::Right);
-    const float hourHeight=layout.hourHeight,hourWidth=layout.hourWidth;
-    for(std::size_t i=0;i<6;++i){
-        const auto* hour=data&&i<data->hourly.size()?&data->hourly[i]:nullptr;
-        const float hx=left+static_cast<float>(i)*(hourWidth+5),hy=layout.hourTop;
-        canvas.Text(hour?WeatherHourLabel(hour->time):L"--",{hx,hy,hourWidth,16},12,0xffffff,.85f,false,WidgetTextAlign::Center);
-        if(hour){
-            const bool daylight=hour->isDay.value_or(hour->time.size()>=13&&hour->time.substr(11,2)>="06"&&hour->time.substr(11,2)<"18");
-            DrawWeatherIcon(canvas,WeatherIconResource(hour->weatherCode,daylight),{hx+(hourWidth-30)/2,hy+(hourHeight-28)/2,30,27});
-        }
-        canvas.Text(hour?WeatherTemperature(hour->temperature)+L"°C":L"--",{hx,hy+hourHeight-17,hourWidth,17},13,0xffffff,1,WidgetTextWeight::Medium,WidgetTextAlign::Center);
+void Sun(const IconBox& b,float cx,float cy,float r){
+    Disc(b,cx,cy,r,kSun);
+    for(int i=0;i<8;++i){
+        const float a=kPi/4*static_cast<float>(i),dx=std::cos(a),dy=std::sin(a);
+        Capsule(b,cx+dx*r*1.5f,cy+dy*r*1.5f,cx+dx*r*1.92f,cy+dy*r*1.92f,r*.32f,kSun);
     }
-    canvas.Text(WeatherStatus(reading),{20,h-14,w-40,12},9,0xffd5ae,1,false,WidgetTextAlign::Right);
+}
+// A crescent: the disc of radius R minus a smaller disc set up and to the right.
+void Moon(const IconBox& b,float cx,float cy,float R){
+    const float ox=.42f*R,oy=-.32f*R,r=.84f*R,d=std::hypot(ox,oy),base=std::atan2(oy,ox);
+    const float outer=std::acos((d*d+R*R-r*r)/(2*d*R)),inner=std::acos((d*d+r*r-R*R)/(2*d*r));
+    std::vector<float> points;
+    for(int i=0;i<=28;++i){
+        const float a=base+outer+(2*kPi-2*outer)*static_cast<float>(i)/28;
+        points.push_back(b.X(cx+R*std::cos(a)));points.push_back(b.Y(cy+R*std::sin(a)));
+    }
+    for(int i=1;i<14;++i){
+        const float a=base+kPi+inner-2*inner*static_cast<float>(i)/14;
+        points.push_back(b.X(cx+ox+r*std::cos(a)));points.push_back(b.Y(cy+oy+r*std::sin(a)));
+    }
+    b.canvas.Polygon(points,kMoon,1);
+}
+// A cloud c wide and .64c tall whose top-left corner is (x,y).
+void Cloud(const IconBox& b,float x,float y,float c,std::uint32_t rgb){
+    b.canvas.Rounded({b.X(x),b.Y(y+.34f*c),c*b.u,.30f*c*b.u},.15f*c*b.u,rgb,1);
+    Disc(b,x+.30f*c,y+.37f*c,.19f*c,rgb);
+    Disc(b,x+.57f*c,y+.27f*c,.27f*c,rgb);
+}
+}
+void DrawWeatherIcon(WidgetCanvas& canvas,unsigned resource,WidgetRect area){
+    const float u=std::min(area.width,area.height);
+    const IconBox b{canvas,area.x+(area.width-u)/2,area.y+(area.height-u)/2,u};
+    switch(resource){
+    case 6201:Sun(b,.5f,.5f,.2f);return;
+    case 6202:Moon(b,.55f,.46f,.37f);return;
+    case 6203:Sun(b,.37f,.36f,.15f);Cloud(b,.22f,.40f,.74f,kCloud);return;
+    case kWeatherIconCloudyNight:Moon(b,.43f,.33f,.25f);Cloud(b,.22f,.40f,.74f,kCloud);return;
+    case 6204:Cloud(b,.36f,.15f,.60f,kGreyCloud);Cloud(b,.05f,.33f,.80f,kCloud);return;
+    case 6205:
+        Cloud(b,.12f,.07f,.76f,kCloud);
+        canvas.Rounded({b.X(.12f),b.Y(.66f),.76f*u,.075f*u},.0375f*u,kMist,.95f);
+        canvas.Rounded({b.X(.24f),b.Y(.81f),.52f*u,.075f*u},.0375f*u,kMist,.8f);
+        return;
+    case 6206:
+        Cloud(b,.10f,.06f,.80f,kCloud);
+        for(const float x:{.37f,.56f,.75f})Capsule(b,x,.68f,x-.07f,.87f,.075f,kRain);
+        return;
+    case 6207:
+        Cloud(b,.10f,.06f,.80f,kCloud);
+        for(const float x:{.32f,.50f,.68f})Disc(b,x,.70f,.048f,kSnow);
+        for(const float x:{.41f,.59f})Disc(b,x,.86f,.048f,kSnow);
+        return;
+    case 6208:
+        Cloud(b,.10f,.05f,.80f,kStorm);
+        canvas.Polygon({b.X(.56f),b.Y(.47f),b.X(.37f),b.Y(.74f),b.X(.50f),b.Y(.74f),b.X(.44f),b.Y(.97f),
+            b.X(.67f),b.Y(.67f),b.X(.54f),b.Y(.67f),b.X(.63f),b.Y(.47f)},kSun,1,.02f*u);
+        return;
+    default:break;
+    }
+    // Unknown conditions retain their source label, never an invented forecast.
+    canvas.Rounded({b.X(.14f),b.Y(.14f),.72f*u,.72f*u},.2f*u,0xffffff,.14f);
+    canvas.Text(L"?",{b.X(0),b.Y(.16f),u,.7f*u},.5f*u,0xffffff,.9f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
+}
+void DrawWeather(WidgetCanvas& canvas,float w,float h,const WeatherReading& reading,std::string_view city,int style){
+    DrawWeatherStyle(canvas,w,h,reading,city,WeatherStyleValid(style)?style:1);
 }
 }

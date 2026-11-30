@@ -22,7 +22,8 @@ bool Decode(const std::string& input,Preferences& out,Limits limits){
         if(key=="version"){bit=1;int version=0;if(!reader.Integer(version)||version!=1)return false;}
         else if(key=="enabled"){bit=2;if(!reader.Boolean(p.enabled))return false;}
         else if(key=="locked"){bit=4;if(!reader.Boolean(p.locked))return false;}
-        else if(key=="material"){bit=8;std::string value;if(!reader.String(value)||(value!="liquid-glass"&&value!="frosted-glass"&&value!="solid"))return false;p.solid=value=="solid";if(!p.solid)p.frosted=value=="frosted-glass";}
+        // "liquid-glass-studio" is an earlier name for "liquid-glass".
+        else if(key=="material"){bit=8;std::string value;if(!reader.String(value)||(value!="liquid-glass"&&value!="liquid-glass-studio"&&value!="frosted-glass"&&value!="solid"))return false;p.solid=value=="solid";if(!p.solid)p.frosted=value=="frosted-glass";}
         else if(key=="placed"){bit=16;if(!reader.Boolean(p.placed))return false;}
         else if(key=="x"){bit=32;if(!reader.Integer(p.x))return false;}
         else if(key=="y"){bit=64;if(!reader.Integer(p.y))return false;}

@@ -11,6 +11,9 @@ struct ClockBitmap {
     unsigned height = 0;
     int originX = 0;
     int originY = 0;
+    // With a material the whole bitmap is the widget's rounded body.
+    bool panel = false;
+    float cornerRadius = 0;  // DIP
     std::vector<std::uint32_t> pixels;
 };
 // Owns a DirectWrite private font collection. Missing original assets fail explicitly.
@@ -20,10 +23,13 @@ public:
     ClockRenderer();
     ~ClockRenderer();
     bool Initialize();
+    // Whose corner radius a panel takes (glass_scope.h); 12 is the time widget's own.
+    void SetGlassScope(std::uint32_t scope) { glassScope_ = scope; }
     bool Render(clock::Style style, const clock::Appearance& appearance,
-                const SYSTEMTIME& time, unsigned dpi, ClockBitmap& bitmap);
+                const SYSTEMTIME& time, unsigned dpi, ClockBitmap& bitmap, bool fallbackPanel = false);
 private:
     struct State;
     std::unique_ptr<State> state_;
+    std::uint32_t glassScope_ = 12;
 };
 } // namespace lume::platform::windows

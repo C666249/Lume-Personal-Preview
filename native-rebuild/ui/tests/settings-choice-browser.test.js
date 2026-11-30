@@ -100,11 +100,16 @@ async function inspectPopup(page,popup,report,name) {
     const r=node.getBoundingClientRect(),selected=[...node.querySelectorAll('[aria-selected="true"]')];
     const trigger=node.hasAttribute('data-settings-choice-popup')?document.querySelector('[aria-controls="'+node.id+'"]'):null;
     const t=trigger?.getBoundingClientRect();
+    const accent=document.createElement('span');
+    accent.style.background=node.matches('.setting-select-options')
+      ?'color-mix(in srgb,var(--beauty-accent) 17%,transparent)':'var(--beauty-accent)';
+    node.append(accent);const desktopSelection=getComputedStyle(accent).backgroundColor;accent.remove();
     return {rect:{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height},
       trigger:t?{left:t.left,top:t.top,right:t.right,bottom:t.bottom}:null,
       viewport:{width:innerWidth,height:innerHeight},background:getComputedStyle(node).backgroundColor,
       backgroundImage:getComputedStyle(node).backgroundImage,
       kind:node.getAttribute('data-settings-choice-popup')||'legacy',
+      desktopSelection,
       desktopBeauty:node.classList.contains('settings-choice-popup--desktop-beauty')||!!node.closest('.settings--sidebar,.DesktopBeautyLayout'),
       selected:selected.map(option=>({text:option.textContent.trim(),background:getComputedStyle(option).backgroundColor,
         image:getComputedStyle(option).backgroundImage,color:getComputedStyle(option).color,
@@ -121,7 +126,7 @@ async function inspectPopup(page,popup,report,name) {
   for(const selected of appearance.selected) {
     const purple=!appearance.desktopBeauty&&(appearance.kind==='legacy'||selected.column==='minute');
     assert.equal(selected.image,'none',name+' selected row has no mixed gradient');
-    assert.equal(selected.background,appearance.desktopBeauty?'rgb(91, 123, 234)':purple?'rgb(121, 84, 201)':'rgb(22, 119, 255)',
+    assert.equal(selected.background,appearance.desktopBeauty?appearance.desktopSelection:purple?'rgb(121, 84, 201)':'rgb(22, 119, 255)',
       name+' selected row uses its desktop-style or application accent');
   }
   if(appearance.kind==='time')assert.deepEqual(appearance.selected.map(selected=>selected.column),['hour','minute'],

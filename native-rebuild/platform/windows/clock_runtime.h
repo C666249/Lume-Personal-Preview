@@ -10,7 +10,11 @@ public:
     ~NativeClockRuntime() override { Shutdown(); }
     bool Apply(bool enabled, clock::Style style, const clock::Appearance& appearance) override;
     bool IsRunning() const override;
+    HWND Handle() const { return surface_ ? surface_->Handle() : nullptr; }
+    // Whose glass settings and corner radius the time widget uses.
+    void SetGlassScope(uint32_t scope) { glassScope_ = scope; if (surface_) surface_->SetGlassScope(scope); }
     void Center() override;
+    void CenterHorizontally() override;
     void Shutdown() override;
 private:
     widget::WidgetRegistry registry_;
@@ -18,5 +22,6 @@ private:
     NativeClockWindow* surface_ = nullptr;
     clock::Style style_ = clock::Style::Welfare;
     clock::Appearance appearance_;
+    uint32_t glassScope_ = 12;  // glass_scope::Clock
 };
 }

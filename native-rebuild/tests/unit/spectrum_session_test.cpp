@@ -283,14 +283,34 @@ int main(){
         Expect(session.HandlePage(PageCommand::SpectrumDisable)&&!session.Running()&&!session.Handle(),"disable stops capture and window");
     }
     {
+        spectrum::Preferences customized;
+        Expect(spectrum::DecodePreferences(files.values["spectrum.json"],customized),"read spectrum preferences for reset");
+        customized.window.placed=true;
+        customized.window.x=200;
+        customized.window.y=140;
+        customized.window.locked=true;
+        customized.pulse={14,5};
+        customized.blocks={12,4,0x123456,84};
+        customized.waves={18,7};
+        Expect(spectrum::EncodePreferences(customized,files.values["spectrum.json"]),"save customized reset fixture");
         lume::shell::SpectrumSession session(GetModuleHandleW(nullptr),"spectrum.json",{},[]{},&files);
         Expect(session.Snapshot().blocks.barWidth==12&&!session.Snapshot().window.enabled,"settings reload");
         auto changed=session.HandlePage(PageCommand::SpectrumStyleBlocks);
         Expect(changed&&changed->find(L"\"style\":\"blocks\"")!=std::wstring::npos&&session.Snapshot().style==spectrum::Style::Blocks,"style switch");
         changed=session.HandlePage(static_cast<PageCommand>(static_cast<int>(PageCommand::SpectrumSizeFirst)+100));
         Expect(changed&&changed->find(L"\"scale\":150")!=std::wstring::npos&&session.Snapshot().window.width==1320,"size command scales the widget");
-        auto reply=session.HandlePage(PageCommand::SpectrumReset);
-        Expect(reply&&session.Snapshot().blocks.barWidth==4&&session.Snapshot().blocks.barGap==1&&session.Snapshot().blocks.color==0xffffff,"reset restores 4 px, 1 px and white");
+        auto reply=session.HandlePage(lume::ui::ParsePageCommand(L"v1|spectrum|reset"));
+        const auto& result=session.Snapshot();
+        Expect(reply&&reply->find(L"\"saved\":true")!=std::wstring::npos&&result.style==spectrum::Style::Blocks&&
+            result.blocks.barWidth==4&&result.blocks.barGap==1&&result.blocks.color==0xffffff&&result.blocks.alpha==255,
+            "reset brings the selected Blocks style back to its default width, gap, color and opacity");
+        Expect(result.pulse.barWidth==14&&result.pulse.barGap==5&&result.waves.barWidth==18&&result.waves.barGap==7&&
+            result.window.x==200&&result.window.y==140&&result.window.placed&&result.window.locked&&!result.window.enabled&&
+            spectrum::ScalePercent(result.window)==100,"reset preserves placement, lock, enabled state and both other styles");
+        spectrum::Preferences saved;
+        Expect(spectrum::DecodePreferences(files.values["spectrum.json"],saved)&&saved.style==spectrum::Style::Blocks&&
+            saved.pulse.barWidth==14&&saved.blocks.color==0xffffff&&saved.waves.barWidth==18,
+            "selected style and independent appearance values survive reset persistence");
     }
     CoUninitialize();
     return 0;

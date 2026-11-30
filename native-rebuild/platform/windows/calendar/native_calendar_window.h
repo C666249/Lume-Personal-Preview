@@ -17,6 +17,8 @@ public:
     NativeCalendarWindow& operator=(const NativeCalendarWindow&)=delete;
     bool Configure(const calendar::Preferences&,bool preservePosition=false,bool explicitBounds=false);
     bool Start(bool preservePosition=false); void Stop();
+    // Whose glass settings and corner radius this calendar uses.
+    void SetGlassScope(uint32_t scope){if(glassScope_==scope)return;glassScope_=scope;if(window_)Paint();}
     HWND Handle() const { return window_; }
     bool IsRunning() const { return window_!=nullptr; }
     WidgetMaterialState MaterialState() const { return material_.State(); }
@@ -28,6 +30,7 @@ public:
     void BindTodos(CalendarTodoPort);
     void CancelTodoEditor();
     void RefreshTodos();
+    void SetWeather(CalendarWeather);
     bool OpenTodoById(const std::string& id);
     bool AgendaOpen() const {return view_.agendaOpen;}
     const CalendarAgendaLayout& AgendaLayout() const {return agenda_;}
@@ -41,6 +44,8 @@ private:
     bool ApplyBounds(bool clamp,const calendar::Profile* bounds=nullptr); void CommitBounds(bool automatic=false);
     void Dispatch(calendar::Action); void ShowMenu(POINT); void TogglePicker();
     void Key(UINT); void Activate(CalendarHit);
+    CalendarHit HitTest(float,float) const;
+    void BeginMove(POINT);
     void NotifySnap(const CalendarSnapState&,const std::vector<HWND>&);
     void ClearSnap(bool linger=false);
     void ToggleAgenda();void OpenTodo(std::optional<std::size_t> task={});
@@ -60,22 +65,26 @@ private:
     std::optional<calendar::Profile> confirmedBounds_;
     std::optional<calendar::Profile> interactionBounds_;
     std::unique_ptr<CalendarRenderer> renderer_; CalendarBitmap bitmap_;CalendarLayout layout_;
+    uint32_t glassScope_=3;  // glass_scope::Calendar until SetGlassScope.
     WidgetMaterialRuntime material_;
     std::function<void()> onMaterialChanged_;
     CalendarMonthPicker picker_; CalendarRenderState view_;CalendarSnapState snap_;
+    CalendarWeather weather_;
     CalendarDayTooltip dayTooltip_;
     CalendarTodoPort todoPort_;CalendarTodoView todos_;CalendarAgendaLayout agenda_;
     TodoSheetWindow todoEditor_;bool todoBusy_=false;
     unsigned dpi_=96;bool dragging_=false,sizing_=false,menuOpen_=false,applying_=false,stopping_=false;
     POINT dragCursor_{};RECT dragOrigin_{};
+    std::optional<POINT> islandTitlePress_;
     RECT dpiSuggested_{};bool dpiPending_=false;
     std::vector<std::pair<HWND,unsigned>> snapTargets_;
     unsigned remoteEdges_=0;HWND remoteSource_=nullptr;
     bool suppressPickerClick_=false;
     ULONGLONG closedPickerClickUntil_=0;
-    std::array<bool,2> initialSubmitted_{};
+    int islandWheelDelta_=0;
+    std::array<bool,calendar::kThemeCount> initialSubmitted_{};
     // Only the classic and spacious themes have the toggled agenda pane.
-    bool AgendaPane() const {return preferences_.theme!=calendar::Theme::Todo;}
+    bool AgendaPane() const {return preferences_.theme==calendar::Theme::Spacious||preferences_.theme==calendar::Theme::Split;}
     // The todo theme always shows its schedules; other themes only with the agenda open.
     bool SchedulesShown() const {return view_.agendaOpen||preferences_.theme==calendar::Theme::Todo;}
     // The todo theme's 日/周 hour grid.

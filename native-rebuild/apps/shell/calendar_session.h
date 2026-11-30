@@ -25,6 +25,14 @@ public:
     void HandleNative(calendar::Action action);
     std::wstring State(ui::CalendarPageResult result=ui::CalendarPageResult::Snapshot) const;
     void RefreshTodos(){if(runtime_.IsRunning())runtime_.RefreshTodos();}
+    void SetWeather(platform::windows::CalendarWeather weather){runtime_.SetWeather(std::move(weather));}
+    void SetWeatherConsumer(std::function<void(bool)>);
+    // Whether this calendar shows the weather right now (样式四 while running).
+    bool WeatherRequested() const { return weatherRequested_; }
+    // 新建日历 in the right-click menu.
+    void SetCreateHandler(std::function<void()> handler) { create_=std::move(handler); }
+    // Whose glass settings and corner radius this calendar uses (glass_scope.h).
+    void SetGlassScope(uint32_t scope) { runtime_.SetGlassScope(scope); }
     void CancelEditor();
     void Shutdown();
     bool OpenTodo(const std::string& taskId);
@@ -34,6 +42,7 @@ public:
     calendar::LoadStatus LoadStatus() const { return loaded_.status; }
 private:
     bool Apply(calendar::Action action);
+    void SyncWeatherConsumer();
     std::wstring EditColor(ui::PageCommand command,HWND owner);
     std::string path_;
     Notify notify_;
@@ -47,5 +56,8 @@ private:
     calendar::CalendarController controller_;
     bool stopped_=false,editing_=false;
     unsigned long long editorEpoch_=0;
+    std::function<void(bool)> weatherConsumer_;
+    bool weatherRequested_=false;
+    std::function<void()> create_;
 };
 }

@@ -1,4 +1,4 @@
-import {escapeHTML as h} from './dom.js';
+import {escapeHTML as h,titlebarBackIcon} from './dom.js';
 import {t} from './localization.js';
 import {lumeIcon} from './lume-icons.js';
 
@@ -9,28 +9,89 @@ export function settingsFrame({title,description,tab,body,status='',error=false,
   // Music, quick launch and clock are hidden for now;
   // their routes still render a placeholder if reached directly.
   const pages=navigationPages??(island?[
-    ['home',t('首页','Home')],['todo',t('待办','To-do')],['notifications',t('通知','Notifications')],['settings',t('设置','Settings')],['details',t('详情','Details')]
+    ['home',t('首页','Home')],['todo',t('待办','To-do')],['notifications',t('通知','Notifications')],['tools',t('工具','Tools')],['settings',t('设置','Settings')],['details',t('详情','Details')]
   ]:[...extraPages,['settings',t('设置','Settings')],['details',t('详情','Details')]]);
   const navigation=`<aside class="settings-side-nav" aria-label="${h(title)}">
-    <button type="button" class="settings-side-nav__back lume-icon-button" data-action="back" aria-label="${h(backLabel)}" title="${h(backLabel)}">${lumeIcon('back')}</button>
+    <button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-action="back" aria-label="${h(backLabel)}" title="${h(backLabel)}">${titlebarBackIcon}</button>
+    <h1 class="settings-side-nav__title">${h(title)}</h1>
     <nav class="settings-side-nav__links" role="tablist" aria-label="${h(title)}">
       ${pages.map(([key,label,icon=key])=>
-        `<button type="button" role="tab" aria-label="${h(label)}" title="${h(label)}" aria-selected="${tab===key}" data-tab="${key}">${lumeIcon(icon,{selected:tab===key})}</button>`).join('')}
+        `<button type="button" role="tab" aria-label="${h(label)}" title="${h(label)}" aria-selected="${tab===key}" data-tab="${key}">${lumeIcon(icon,{selected:tab===key})}<span class="settings-side-nav__label">${h(label)}</span></button>`).join('')}
     </nav>
   </aside>`;
   const regionLabel=navigationPages?` ${pages.find(([key])=>key===tab)?.[1]||''}`:tab==='settings'?t('设置',' settings'):tab==='home'?t('主页',' home'):tab==='todo'?t('待办',' to-dos'):tab==='notifications'?t('通知',' notifications'):t('详情',' details');
-  const heading=pageTitle!==undefined||['settings','details'].includes(tab)?`<h1 class="settings-component-title">${h(pageTitle??title)}</h1>`:'';
+  // The settings tab of a kind with several widgets starts with their switch;
+  // the page controller fills it in from the state.
+  const heading=(pageTitle!==undefined||['settings','details'].includes(tab)?`<h1 class="settings-component-title">${h(pageTitle??title)}</h1>`:'')+
+    (tab==='settings'&&instanceScopes.includes(scope)?settingsInstances(scope):'');
   return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
 }
 
+// A row whose button shows a colour and opens the native colour picker:
+// action is the data-action the page's command table maps to a host command.
+export function settingsColor(action,label,color,disabled=false) {
+  const value=typeof color==='string'&&color?color:'#ffffff';
+  return `<div class="setting-row"><label for="${action}">${h(label)}</label><button type="button" id="${action}" class="calendar-color-control" data-action="${action}" aria-label="${h(label)}" ${disabled?'disabled':''}><span class="calendar-color-value">${h(value.toUpperCase())}</span><span class="calendar-color-swatch" aria-hidden="true" style="background-color:${h(value)}"></span></button></div>`;
+}
+export function syncSettingsColor(root,action,color,disabled=false) {
+  const button=root.querySelector(`[data-action="${action}"]`);if(!button)return;
+  const value=typeof color==='string'&&color?color:'#ffffff';
+  button.disabled=disabled;
+  button.querySelector('.calendar-color-value').textContent=value.toUpperCase();
+  button.querySelector('.calendar-color-swatch').style.backgroundColor=value;
+}
+// The kinds that can have several widgets on the desktop (新建 in a widget's
+// right-click menu). Their state carries instance (from 1) and instances.
+export const instanceScopes=['weather','performance','almanac','calendar','clock','spectrum','organizer','pomodoro','countdown','moments'];
+const instanceNumerals=['一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五','十六'];
+// The switch between a kind's widgets; hidden while there is only one.
+export function settingsInstances(scope,item={}) {
+  const count=Number.isInteger(item?.instances)?item.instances:1,current=Number.isInteger(item?.instance)?item.instance:1;
+  const tabs=count<2?'':Array.from({length:count},(_,index)=>
+    `<button type="button" role="tab" aria-selected="${index+1===current}" data-action="${scope}-instance-${index+1}">${t('组件'+(instanceNumerals[index]??index+1),'Widget '+(index+1))}</button>`).join('');
+  return `<div class="settings-instances glass-settings__tabs" role="tablist" aria-label="${t('组件','Widgets')}" data-settings-instances="${scope}" data-count="${count}" data-current="${current}"${count<2?' hidden':''}>${tabs}</div>`;
+}
+export function syncSettingsInstances(root,scope,item) {
+  const host=root.querySelector?.(`[data-settings-instances="${scope}"]`);if(!host)return;
+  const count=Number.isInteger(item?.instances)?item.instances:1,current=Number.isInteger(item?.instance)?item.instance:1;
+  if(host.dataset.count===String(count)&&host.dataset.current===String(current))return;
+  host.outerHTML=settingsInstances(scope,item);
+}
 export function settingsGroup(body,label='',{collapsible=false}={}) {
   const group=collapsible?'details':'div',head=collapsible?'summary':'div';
   return `<${group} class="settings-group">${label?`<${head} class="settings-group__head"><h2>${h(label)}</h2></${head}>`:''}<div class="settings-group__body">${body}</div></${group}>`;
 }
 
+export function settingsReset(action,disabled=false,options={}) {
+  return `<div class="reset-row settings-reset-card" data-settings-reset>${settingsResetButton(action,disabled,options)}</div>`;
+}
+
+export function settingsResetButton(action,disabled=false,{currentStyle=false,title,className=''}={}) {
+  title??=currentStyle?t('恢复当前样式的默认设置','Restore defaults for the current style'):t('恢复默认设置','Restore defaults');
+  return `<button type="button" class="reset settings-reset-button ${h(className)}" data-action="${h(action)}" ${disabled?'disabled':''} aria-label="${h(title)}" title="${h(title)}"><span class="settings-reset-button__text">${t('恢复默认','Restore defaults')}</span></button>`;
+}
+
 export function settingsSelect(id,label,value,options,disabled=false) {
   const selected=options.find(option=>option[0]===value);
   return `<div class="setting-select"><button class="setting-select-trigger" id="${id}" type="button" role="combobox" aria-label="${h(label)}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-options" data-select="${id}" ${disabled?'disabled':''}><span>${h(selected?.[1]||'')}</span><svg viewBox="0 0 12 12" width="12" height="12"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor"/></svg></button><div class="setting-select-options" id="${id}-options" role="listbox" aria-label="${h(label)}" hidden>${options.map(([key,text])=>`<button type="button" role="option" aria-selected="${key===value}" data-select-value="${key}" data-select-owner="${id}">${h(text)}<span aria-hidden="true">${key===value?'✓':''}</span></button>`).join('')}</div></div>`;
+}
+
+// Saving locks controls briefly; keep their idle appearance instead of dimming
+// the whole panel. Controls already unavailable retain their disabled styling.
+export function syncSettingsPending(root,pending) {
+  if(!root?.querySelectorAll)return;
+  const selector='button,input,select,textarea';
+  const controls=[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)];
+  for(const control of controls) {
+    if(!pending) {
+      control.removeAttribute('data-settings-pending');
+      control.style.removeProperty('--settings-idle-opacity');
+    } else if(!control.disabled&&control.getAttribute('aria-disabled')!=='true'&&!control.hasAttribute('data-settings-pending')) {
+      const opacity=control.ownerDocument.defaultView.getComputedStyle(control).opacity;
+      control.style.setProperty('--settings-idle-opacity',opacity);
+      control.setAttribute('data-settings-pending','');
+    }
+  }
 }
 
 // A pending native request must block activation without discarding keyboard focus.
@@ -40,7 +101,7 @@ export function syncSettingsControlBusy(control,busy) {
   if(control.tagName==='INPUT')control.readOnly=busy;
 }
 
-export function syncSettingsSelect(root,id,value,options,disabled,preserveFocus=false) {
+export function syncSettingsSelect(root,id,value,options,disabled,preserveFocus=true) {
   const trigger=root.querySelector(`#${id}`);
   if(!trigger) return;
   trigger.querySelector('span').textContent=options.find(([key])=>key===value)?.[1] || '';

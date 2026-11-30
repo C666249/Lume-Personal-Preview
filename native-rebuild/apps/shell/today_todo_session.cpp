@@ -1,5 +1,6 @@
 #include "apps/shell/today_todo_session.h"
 #include "apps/shell/widget_session_common.h"
+#include "apps/shell/picker_graphics.h"
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/today_todo/today_todo_view.h"
@@ -27,7 +28,7 @@ struct TodayTodoSession::Impl {
         root(owner?owner:this),externalFiles(files),instance(instance),path(std::move(path)),notify(std::move(notify)),openSettings(std::move(settings)),
         todos(std::move(todos)),openTodoEditor(std::move(openTodoEditor)),
         store(files?*files:localFiles,Limits),loaded(store.Load(this->path)),prefs(loaded.value),
-        window(instance,L"Lume 今日待办",Limits,WidgetWindowPorts{
+        window(instance,L"Lume 今日待办",Limits,lume::platform::windows::WithGlassScope(WidgetWindowPorts{
             [this](WidgetCanvas& c,float w,float h){view.Draw(c,w,h);},
             [this](WidgetAction a,const auto& bounds){Native(a,bounds);},
             {},
@@ -36,13 +37,26 @@ struct TodayTodoSession::Impl {
             {},
             [this](float x,float y){return view.ActionAt(x,y)!=TodayTodoAction::None;},
             false,false,false // No hover close button; close remains in the context menu/settings.
-        }){}
+        },lume::platform::windows::glass_scope::TodayTodo)){}
     ~Impl(){Shutdown();}
     std::wstring State(bool applied=false,bool saved=false)const {
         if(root!=this)return root->State(applied,saved);
         auto visibleError=error;
         if(visibleError.empty())for(const auto& child:children)if(child&&child->prefs.enabled&&!child->error.empty()){visibleError=child->error;break;}
-        return widget_session::StateJson({"todayTodo",Enabled(),Running(),prefs.locked,prefs.solid?"solid":prefs.frosted?"frosted-glass":"liquid-glass",window.MaterialState(),loaded.state,visibleError,prefs.width,prefs.height,applied,saved&&visibleError.empty()});
+        auto json=widget_session::StateJson({"todayTodo",Enabled(),Running(),prefs.locked,prefs.solid?"solid":prefs.frosted?"frosted-glass":"liquid-glass",window.MaterialState(),loaded.state,visibleError,prefs.width,prefs.height,applied,saved&&visibleError.empty()});
+        json.pop_back();
+        return json+L",\"color\":\""+widget_session::ColorText(prefs.panelColor)+L"\"}";
+    }
+    // The settings page's 组件颜色: like the calendar's, the panel colour,
+    // and choosing one switches to the solid material.
+    std::wstring EditColor(HWND owner){
+        if(root!=this)return root->EditColor(owner);
+        if(stopped||applying||!owner||!IsWindow(owner))return State();
+        PickerGraphics graphics;
+        LumeWidgetColor color{static_cast<BYTE>((prefs.panelColor>>16)&255),static_cast<BYTE>((prefs.panelColor>>8)&255),static_cast<BYTE>(prefs.panelColor&255),255};
+        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(44,44,46))||stopped)return State();
+        auto next=prefs;next.solid=true;next.panelColor=(color.red<<16)|(color.green<<8)|color.blue;
+        const bool saved=Apply(next);return State(true,saved);
     }
     bool Enabled()const{if(prefs.enabled)return true;for(const auto& child:children)if(child&&child->prefs.enabled)return true;return false;}
     bool Running()const{if(window.Handle()&&timer)return true;for(const auto& child:children)if(child&&child->Running())return true;return false;}
@@ -256,7 +270,7 @@ struct TodayTodoSession::Impl {
         const int left=std::clamp<int>((owner.left+owner.right-width)/2,work.left,work.right-width);
         const int top=std::clamp<int>((owner.top+owner.bottom-height)/2,work.top,work.bottom-height);
         const RECT host{left,top,left+width,top+height};calendar::Preferences appearance;
-        appearance.material=prefs.frosted?calendar::Material::FrostedGlass:calendar::Material::LiquidGlass;
+        appearance.ActiveAppearance().material=prefs.frosted?calendar::Material::FrostedGlass:calendar::Material::LiquidGlass;
         const auto guard=alive;
         const bool ok=editor.Open(instance,hwnd,host,dpi,appearance,*todos.time,seed,todos.now(),existing,
             [this,guard](const todo::Command& command){
@@ -310,13 +324,6 @@ struct TodayTodoSession::Impl {
             if(command==50){OpenEditor(*found);return;}
             todo::Command remove;remove.scope=snapshot.scope;remove.id=found->id;remove.type=todo::CommandType::Delete;Submit(remove);return;
         }
-        if(command==21){
-            // Like the calendar: the panel colour, which switches to the solid material.
-            LumeWidgetColor color{static_cast<BYTE>((prefs.panelColor>>16)&255),static_cast<BYTE>((prefs.panelColor>>8)&255),static_cast<BYTE>(prefs.panelColor&255),255};
-            if(!LumeWidgetColorPicker::Show(hwnd,color,RGB(44,44,46))||stopped||!window.Handle()||!prefs.enabled)return;
-            auto next=prefs;next.solid=true;next.panelColor=(color.red<<16)|(color.green<<8)|color.blue;
-            const bool ok=Apply(next);if(notify)notify(State(),!ok);return;
-        }
         switch(command){
             case 1:Native(WidgetAction::Close,window.Bounds());break;
             case 8:Native(WidgetAction::Liquid,window.Bounds());break;
@@ -346,6 +353,7 @@ bool TodayTodoSession::Restore(){return impl_->Restore();}
 void TodayTodoSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler){impl_->root->materialSelection=std::move(handler);}
 std::optional<std::wstring> TodayTodoSession::HandleMaterialSelection(ui::PageCommand command,HWND source){return impl_->HandleMaterialSelection(command,source);}
 std::optional<std::wstring> TodayTodoSession::HandlePage(ui::PageCommand command){return impl_->HandlePage(command);}
+std::wstring TodayTodoSession::EditColor(HWND owner){return impl_->EditColor(owner);}
 std::wstring TodayTodoSession::State()const{return impl_->State();}
 void TodayTodoSession::Shutdown(){impl_->Shutdown();}
 bool TodayTodoSession::Running()const{return impl_->Running();}

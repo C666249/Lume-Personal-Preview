@@ -75,6 +75,9 @@ public:
     std::optional<std::wstring> HandleNotifications(std::wstring_view);
     std::wstring NotificationsState() const;
     void PollNotifications();
+    std::optional<std::wstring> HandleTools(std::wstring_view);
+    // The management host gates history updates on its visible, ready lifetime.
+    void SetToolsVisible(bool);
     std::wstring State() const;
     void Update(dynamic_island::Media);
     void SetEnglish(bool);

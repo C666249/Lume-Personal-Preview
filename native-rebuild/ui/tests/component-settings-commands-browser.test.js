@@ -39,3 +39,49 @@ test('real component controls route selections and number commits through the co
     assert.deepEqual(fixture.report.consoleErrors,[]);
   } finally {await fixture.context.close();await harness.close();}
 });
+
+test('calendar Style 4 routes all materials and restores its own defaults after native acknowledgement',{
+  skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:30000,
+},async()=>{
+  const output=fileURLToPath(new URL('../../../build-artifacts/calendar-current-style/browser/',import.meta.url));
+  const harness=await createBrowserHarness(output);
+  const fixture=await createFixturePage(harness,{width:1536,height:864});
+  const {page}=fixture;
+  const defaults={enabled:true,running:true,theme:'island',material:'solid',locked:false,
+    panelColor:'#000000',textColor:'#ffffff',highlightColor:'#ff453a'};
+  let current={...defaults,panelColor:'#172341ac',textColor:'#e0e2e8',highlightColor:'#a0114f'};
+  const receive=(calendar,applied=false,materialStatus='inactive')=>page.evaluate(message=>componentFixture.receive(message),{
+    version:1,type:'calendar-settings',calendar,materialStatus,loadStatus:'loaded',error:'',saved:applied,result:applied?'applied':'snapshot',
+  });
+  const material=page.locator('#calendar-material');
+  const theme=page.locator('#calendar-theme');
+  const reset=page.locator('[data-action="calendar-reset"]');
+  const commands=()=>page.evaluate(()=>componentFixture.commands.filter(command=>typeof command==='string'&&command.startsWith('v1|calendar|')));
+  try {
+    await receive(current);
+    await page.evaluate(()=>componentFixture.navigate('calendar'));
+    await page.locator('[data-settings-scope="calendar"] [data-tab="settings"]').click();
+    for(const [value,label] of [['liquid-glass','液态玻璃'],['frosted-glass','磨砂玻璃'],['solid','普通']]) {
+      await material.click();
+      await page.locator(`[data-select-owner="calendar-material"][data-select-value="${value}"]`).click();
+      assert.equal((await commands()).at(-1),`v1|calendar|material|${value}`);
+      await receive(current,false,'native-starting');
+      assert.equal(await material.getAttribute('aria-disabled'),'true','background material status does not admit a second request');
+      current={...current,material:value};
+      await receive(current,true,'native-ready');
+      assert.match(await material.textContent(),new RegExp(label));
+      assert.match(await theme.textContent(),/样式四/);
+    }
+    await reset.click();
+    assert.equal((await commands()).at(-1),'v1|calendar|reset');
+    assert.equal(await reset.getAttribute('aria-disabled'),'true');
+    assert.equal(await reset.evaluate(button=>document.activeElement===button),true);
+    assert.match(await page.locator('#calendar-panelColor').textContent(),/#172341AC/);
+    await receive(defaults,true);
+    assert.match(await theme.textContent(),/样式四/);
+    assert.match(await page.locator('#calendar-panelColor').textContent(),/#000000/);
+    assert.match(await page.locator('#calendar-highlightColor').textContent(),/#FF453A/);
+    assert.deepEqual(await commands(),['v1|calendar|material|liquid-glass','v1|calendar|material|frosted-glass','v1|calendar|material|solid','v1|calendar|reset']);
+    assert.deepEqual(fixture.report.errors,[]);
+  } finally {await fixture.context.close();await harness.close();}
+});

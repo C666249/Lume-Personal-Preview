@@ -38,6 +38,9 @@ public:
     bool RetryMissing();
     std::shared_ptr<const WidgetBitmap> Find(const std::wstring&)const;
     std::size_t CachedPaths()const;
+    // Stop pending extraction and callbacks while keeping the bounded completed
+    // bitmap cache for a quick feature off/on cycle. Stop still releases it all.
+    void Suspend();
     void Stop();
     static unsigned ActiveWorkers();
 private:

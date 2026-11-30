@@ -1,5 +1,6 @@
 import {escapeHTML as h,toggle} from './dom.js';
-import {settingsFrame,settingsGroup,syncSettingsControlBusy} from './settings-frame.js';
+import {settingsFrame,settingsGroup,syncSettingsControlBusy,settingsReset} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
 import {shortcutFromEvent,shortcutLabel,validRadialShortcut} from './radial.js';
@@ -205,7 +206,7 @@ export function dockPage(state,tab='dock') {
   if(!['dock','settings','details'].includes(tab))tab='dock';
   const title=t('Dock栏美化','Dock');
   const description=t('启动台与常用应用','Launchpad and favourite apps');
-  const disabled=busy(state),resetLabel=t('恢复默认','Restore defaults');
+  const disabled=busy(state);
   const reflectionLabel=t('图标倒影','Icon reflection'),reflectionDisabled=disabled||!state.dock.reflection;
   const materialLabel=t('材质设置','Material settings');
   const launchpadLabel=t('启用启动台','Enable launchpad');
@@ -230,6 +231,7 @@ export function dockPage(state,tab='dock') {
     tab==='settings'?
     settingsGroup(`<div class="setting-row dock-material-row"><span class="setting-row__label" id="dock-material-label">${materialLabel}</span><div class="island-appearance__segments" id="dock-material" role="group" aria-labelledby="dock-material-label">${materials().map(([value,label])=>
       `<button type="button" data-dock-material="${value}" aria-pressed="${state.dock.material===value}" ${disabled?'disabled':''}>${label}</button>`).join('')}</div></div>`,t('材质','Material'))+
+    glassSettingsSection('dock')+
     animationGroup(state.dock,disabled)+
     settingsGroup(`<div class="setting-row"><label>${launchpadLabel}</label>${toggle(launchpadEnabled,launchpadLabel,'dock-launchpad-enabled',disabled)}</div>`+
     `<div class="setting-row">${rangeControl('dock-launchpad-scale',t('启动台大小','Launchpad size'),state.dock.launchpadScale??100,60,140,'%',launchpadDisabled)}</div>`+
@@ -243,7 +245,7 @@ export function dockPage(state,tab='dock') {
     (systemTrayAvailable?`<div class="setting-row"><label>${t('控制中心','Control center')}</label>${toggle(state.dock.systemTray,t('控制中心','Control center'),'dock-system-tray',disabled)}</div>`:''),t('显示','Display'))+
     settingsGroup(`<div class="setting-row"><label>${t('启用唤出','Enable summon')}</label>${toggle(state.dock.summonEnabled,t('Dock 栏唤出','Summon Dock'),'dock-summon-enabled',disabled)}</div>`+
     summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
-    `<div class="reset-row"><button type="button" class="reset" data-action="dock-reset" title="${h(resetLabel)}" ${disabled?'disabled':''}>${resetLabel}</button></div>`:
+    settingsReset('dock-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About the Dock')}</h3>`+
     `<p>${t('启动台显示桌面上的图标（桌面本身不变），可以搜索，也可以用“添加”加入文件和文件夹。将运行区图标拖过分隔线，松开即可固定到应用区的对应位置。也可以右键固定或移除图标。','The launchpad shows your desktop icons (the desktop itself is unchanged); search them or use Add for files and folders. Drag a running app across the divider and drop it where you want to pin it. You can also right-click to pin or unpin.')}</p></div>`;
   return settingsFrame({title,description,tab,body,status:dockStatus(state),error:state.dockStatus==='error',

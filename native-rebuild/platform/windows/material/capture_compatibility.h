@@ -8,6 +8,14 @@ namespace lume_glass {
 // rather than keep sessions alive behind a transparent material fallback.
 struct CaptureCompatibilityFailure { HRESULT error; };
 inline constexpr int CapturePermissionAllowed = 4;
+inline constexpr int CapturePermissionPromptRequired = 3;
+
+// Windows keeps a packaged process at UserPromptRequired until the user has
+// answered its consent prompt once. Only that case may be asked; identity is
+// the GetCurrentPackageFullName result.
+inline bool CapturePermissionRequestable(int status, LONG identity) {
+    return status == CapturePermissionPromptRequired && identity != APPMODEL_ERROR_NO_PACKAGE;
+}
 
 template<class Permission, class ErrorCode>
 void RequireCapturePermission(Permission&& permission, ErrorCode&& errorCode) {

@@ -1,9 +1,11 @@
 import {toggle,escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsControlBusy} from './settings-frame.js';
+import {settingsFrame,settingsReset,settingsResetButton,settingsSelect,syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 import {expandedWidgetPicker,syncExpandedWidgetPicker,validExpandedLayout,expandedSelectionSummary,decodeExpandedLayout,encodeExpandedLayout} from './expanded-widgets.js';
 import {todoBoardMarkup} from './todo-board.js';
 import {islandNotificationsPage,syncIslandNotifications} from './island-notifications.js';
+import {islandToolsPage} from './island-tools.js';
 import {islandStyles,syncIslandStyles} from './island-styles.js';
 
 // Focus remains hidden; music, the calendar, to-dos, clock, performance and countdown
@@ -24,9 +26,11 @@ export function validIslandState(m) {
   const compact=Object.hasOwn(m||{},'leftWidget')&&Object.hasOwn(m||{},'rightWidget');
   const screens=Object.hasOwn(m||{},'screen')&&Array.isArray(m.screens);
   const animation=['hoverDelayMs','animationSpeed','bounce'].some(key=>Object.hasOwn(m||{},key));
-  return !!m && typeof m==='object' && !Array.isArray(m) && Object.keys(m).length===keys.length+(Object.hasOwn(m,'expandedLayout')?1:0)+(Object.hasOwn(m,'clockStyle')?1:0)+(Object.hasOwn(m,'calendarStyle')?1:0)+(Object.hasOwn(m,'countdownStyle')?1:0)+['countdownDate','countdownTitle','countdownReminder'].filter(key=>Object.hasOwn(m,key)).length+(Object.hasOwn(m,'shape')?1:0)+(compact?2:0)+(screens?2:0)+(animation?3:0) &&
+  const hasAutoPopup=Object.hasOwn(m||{},'autoPopupEnabled');
+  return !!m && typeof m==='object' && !Array.isArray(m) && Object.keys(m).length===keys.length+(Object.hasOwn(m,'expandedLayout')?1:0)+(Object.hasOwn(m,'clockStyle')?1:0)+(Object.hasOwn(m,'calendarStyle')?1:0)+(Object.hasOwn(m,'countdownStyle')?1:0)+['countdownDate','countdownTitle','countdownReminder'].filter(key=>Object.hasOwn(m,key)).length+(Object.hasOwn(m,'shape')?1:0)+(compact?2:0)+(screens?2:0)+(animation?3:0)+(hasAutoPopup?1:0) &&
     keys.every(key=>Object.hasOwn(m,key)) && m.version===1 && m.type==='dynamicIsland-state' &&
     ['enabled','running','locked','expanded','focusing','finished','saved','hideFullscreen','topmost','hover','autoHide'].every(key=>typeof m[key]==='boolean') &&
+    (!hasAutoPopup||typeof m.autoPopupEnabled==='boolean') &&
     islandSizes.includes(m.size) && islandMaterials.includes(m.material) &&
     (!Object.hasOwn(m,'shape')||['standard','capsule'].includes(m.shape)) &&
     (!Object.hasOwn(m,'expandedLayout')||validExpandedLayout(m.expandedLayout)) &&
@@ -53,6 +57,7 @@ const delayLabel=value=>`${value/1000}s`;
 export function previewIslandHoverDelay(slider,value) {
   if(!validIslandHoverDelay(value))return false;
   slider.value=String(value);slider.setAttribute('aria-valuetext',delayLabel(value));
+  slider.style.setProperty('--range-progress',`${((value-100)/(1000-100))*100}%`);
   const output=slider.closest('[data-island-delay-range]')?.querySelector('output');
   if(output)output.textContent=delayLabel(value);
   return true;
@@ -80,9 +85,10 @@ export function validIslandPreview(m) {
 }
 const materialOptions=()=>[['none',t('纯黑','Black')],['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')]];
 const sizeOptions=()=>[['small',t('小','Small')],['standard',t('标准','Standard')],['large',t('大','Large')]];
-// Display switches: [action, state key, label].
-const displayToggles=()=>[
-  ['autoHide','autoHide',t('空闲时隐藏','Hide when idle')],
+const behaviorToggles=()=>[
+  ['autoHide',t('空闲时隐藏','Hide when idle')],
+  ['autoPopupEnabled',t('播放弹出','Pop up on playback'),
+    t('开始播放或切换歌曲、视频，以及复制内容时显示胶囊。','Show the island when a song or video starts or changes, or when you copy something.')],
 ];
 export function islandStatus(state) {
   const status=state.dynamicIslandStatus;
@@ -105,10 +111,21 @@ function screenButtons(p,disabled) {
 function islandHome(state) {
   const p=state.dynamicIsland;
   return `<div class="island-home" data-island-home>
-    <aside class="island-appearance" aria-label="${t('外观','Appearance')}">
-      <h1 class="settings-component-title">${t('灵动岛','Dynamic Island')}</h1>
+    <div class="island-home__main" role="region" aria-label="${t('展开态组件与样式','Expanded widgets and styles')}">
+    <div class="island-home__components-scroll">
+    <section class="island-component-workspace is-expanded" data-island-component-workspace>
+    <div class="island-component-workspace__head">
+      <div class="island-component-workspace__title"><h2 data-island-component-title>${t('展开态组件','Expanded widgets')}</h2><span class="island-component-summary" data-island-component-summary aria-label="${t('已启用组件','Enabled widgets')}">${expandedSelectionSummary(p.expandedLayout??1)}</span></div>
+    </div>
+    <div data-island-expanded-panel>${expandedWidgetPicker(state,availableExpandedWidgets)}</div>
+    ${islandStyles(state)}
+    </section>
+    </div>
+    </div>
+    <aside class="island-appearance" aria-label="${t('灵动岛设置','Island settings')}">
+      <h2 class="island-inspector-title">${t('设置','Settings')}</h2>
       <div class="island-appearance__scroll">
-      <div class="island-appearance__head"><h2>${t('外观','Appearance')}</h2><button type="button" data-action="dynamicIsland-resetAppearance" ${busy(state)?'disabled':''}>↺ ${t('重置','Reset')}</button></div>
+      <div class="island-appearance__head"><h2>${t('外观','Appearance')}</h2>${settingsResetButton('dynamicIsland-resetAppearance',busy(state),{title:t('恢复当前样式的默认外观','Restore default appearance for the current style'),className:'island-appearance__reset'})}</div>
       <div class="island-appearance__body">
         <div class="island-appearance__row island-appearance__row--inline">
           <div class="island-appearance__label" id="island-shape-label">${t('灵动岛形态','Island shape')}</div>
@@ -156,7 +173,7 @@ function islandHome(state) {
             <div class="setting-range" data-island-delay-range>
               <label class="island-appearance__label" for="island-hover-delay">${t('悬停延迟','Hover delay')}</label>
               <div class="island-animation__delay">
-                <input id="island-hover-delay" data-island-hover-delay type="range" min="100" max="1000" step="50" value="${p.hoverDelayMs??300}" aria-valuetext="${delayLabel(p.hoverDelayMs??300)}" ${busy(state)?'disabled':''}>
+                <input id="island-hover-delay" data-island-hover-delay type="range" min="100" max="1000" step="50" value="${p.hoverDelayMs??300}" aria-valuetext="${delayLabel(p.hoverDelayMs??300)}" style="--range-progress:${(((p.hoverDelayMs??300)-100)/900)*100}%" ${busy(state)?'disabled':''}>
                 <output for="island-hover-delay">${delayLabel(p.hoverDelayMs??300)}</output>
               </div>
             </div>
@@ -177,38 +194,45 @@ function islandHome(state) {
       </section>
       </div>
     </aside>
-    <div class="island-home__main">
-    <div class="island-home__components-scroll">
-    <section class="island-component-workspace is-expanded" data-island-component-workspace>
-    <div class="island-component-workspace__head">
-      <div class="island-component-workspace__title"><h2 data-island-component-title>${t('展开态组件','Expanded widgets')}</h2><span class="island-component-summary" data-island-component-summary aria-label="${t('已启用组件','Enabled widgets')}">${expandedSelectionSummary(p.expandedLayout??1)}</span></div>
-    </div>
-    <div data-island-expanded-panel>${expandedWidgetPicker(state,availableExpandedWidgets)}</div>
-    ${islandStyles(state)}
-    </section>
-    </div>
-    </div>
   </div>`;
 }
 export function islandPage(state,tab='settings') {
   state=releaseState(state);
   const p=state.dynamicIsland,disabled=busy(state);
-  const button=(action,label,inactive=false)=>`<button type="button" class="reset" data-action="dynamicIsland-${action}" ${inactive?'disabled':''}>${label}</button>`;
   const preferences=
-    `<div class="setting-row island-option"><label>${t('显示层级','Display layer')}</label>${settingsSelect('dynamicIsland-layer',t('显示层级','Display layer'),p.topmost?'above':'desktop',[
-      ['desktop',t('桌面层','Desktop layer')],['above',t('应用上方','Above applications')]],disabled)}</div>`+
-    displayToggles().map(([action,key,label])=>`<div class="setting-row island-option"><label>${label}</label>${toggle(p[key],label,`dynamicIsland-${action}`,disabled)}</div>`).join('')+
-    `<div class="reset-row">${button('reset',t('恢复默认设置','Restore defaults'),disabled)}</div>`;
+    `<div class="island-settings" data-island-settings>
+      <section class="island-settings__section" aria-labelledby="island-settings-display">
+        <h2 id="island-settings-display">${t('显示','Display')}</h2>
+        <div class="setting-row island-option island-settings__card island-settings__card--select">
+          <label for="dynamicIsland-layer">${t('显示层级','Display layer')}</label>${settingsSelect('dynamicIsland-layer',t('显示层级','Display layer'),p.topmost?'above':'desktop',[
+            ['desktop',t('桌面层','Desktop layer')],['above',t('应用上方','Above applications')]],disabled)}
+        </div>
+      </section>
+      <section class="island-settings__section" aria-labelledby="island-settings-behavior">
+        <h2 id="island-settings-behavior">${t('行为','Behavior')}</h2>
+        ${behaviorToggles().map(([key,label,description])=>{
+          const descriptionId=description ? `dynamicIsland-${key}-description` : '';
+          return `<div class="setting-row island-option island-settings__card island-settings__card--toggle">
+            <label>${h(label)}${description ? `<small id="${descriptionId}">${h(description)}</small>` : ''}</label>
+            ${toggle(p[key],label,`dynamicIsland-${key}`,disabled,true,descriptionId)}
+          </div>`;
+        }).join('')}
+      </section>
+      <section class="island-settings__section" data-glass-wrap hidden>${glassSettingsSection('dynamicIsland')}</section>
+      ${settingsReset('dynamicIsland-reset',disabled,{currentStyle:true})}
+    </div>`;
   const details=
     `<div class="settings-details"><h3>${t('功能说明','About the island')}</h3><p>${t('胶囊固定在顶部中央，点击展开或收起；展开后鼠标离开几秒会自动收起。','The capsule stays centered at the top and expands or collapses when clicked; it collapses a few seconds after the pointer leaves.')}</p><p>${t('展开后点击其他任意位置即收起；右键胶囊可切换材质。','When expanded, clicking anywhere else collapses it; right-click the capsule to change the material.')}</p><p>${t('播放音乐时显示封面、歌曲、歌手、进度和节奏频谱，并提供切歌与播放控制。','When music is playing, it shows the cover, track, artist, progress and beat spectrum with playback controls.')}</p></div>`;
   const labels={home:t('首页','Home'),music:t('音乐','Music'),todo:t('待办','To-do'),'quick-launch':t('快捷启动','Quick launch'),clock:t('时钟','Clock'),notifications:t('通知','Notifications'),settings:t('设置','Settings'),details:t('详情','Details')};
-  const body=tab==='home'?islandHome(state):tab==='settings'?preferences:tab==='details'?details:tab==='todo'?todoBoardMarkup('island'):tab==='notifications'?islandNotificationsPage(state):
+  const body=tab==='home'?islandHome(state):tab==='settings'?preferences:tab==='details'?details:tab==='todo'?todoBoardMarkup('island'):tab==='notifications'?islandNotificationsPage(state):tab==='tools'?islandToolsPage(state):
     `<div class="island-editor"><h2>${labels[tab]||labels.home}</h2><p class="island-editor__empty">${t('此模块的灵动岛参数将在后续接入。','Island options for this module will be added later.')}</p></div>`;
   return settingsFrame({title:t('灵动岛','Dynamic Island'),description:t('音乐播放信息与控制','Music playback information and controls'),
-    tab,body,status:islandStatus(state),error:state.dynamicIslandStatus==='error',scope:'dynamicIsland',backLabel:t('返回桌面美化','Back to desktop styles'),variant:'island'});
+    tab,body,status:islandStatus(state),error:state.dynamicIslandStatus==='error',scope:'dynamicIsland',backLabel:t('返回桌面美化','Back to desktop styles'),variant:'island',pageTitle:tab==='settings'?t('设置','Settings'):undefined});
 }
 export function syncIslandControls(root,state) {
   syncIslandNotifications(root,state);
+  const pendingPanel=root.querySelector('[data-settings-scope="dynamicIsland"]');
+  if(!pendingPanel?.querySelector('[data-island-notifications]'))syncSettingsPending(pendingPanel || root.querySelector('[data-action="island-toggle"]'),state.dynamicIslandStatus==='saving');
   state=releaseState(state);
   const p=state.dynamicIsland,disabled=busy(state);
   const syncBusy=(control,inactive=disabled)=>{
@@ -255,7 +279,8 @@ export function syncIslandControls(root,state) {
     syncIslandStyles(home,state);
     syncExpandedWidgetPicker(home,state);
   }
-  for(const [action,value] of [['toggle',p.enabled],...displayToggles().map(([a,key])=>[a,p[key]])]) {
+  const behavior=behaviorToggles();
+  for(const [action,value] of [['toggle',p.enabled],...behavior.map(([key])=>[key,p[key]])]) {
     root.querySelectorAll(`[data-action="dynamicIsland-${action}"]`).forEach(button=>{
       button.classList.toggle('checked',value);button.setAttribute('aria-checked',String(value));
       syncBusy(button);
@@ -275,7 +300,7 @@ export function syncIslandControls(root,state) {
   }
   root.querySelectorAll('[data-action^="dynamicIsland-"]').forEach(button=>{
     const action=button.dataset.action.slice('dynamicIsland-'.length);
-    if(['toggle','lock','hideFullscreen','topmost','hover','autoHide'].includes(action))return;
+    if(['toggle','lock','hideFullscreen','topmost','hover'].includes(action)||behavior.some(([key])=>key===action))return;
     syncBusy(button,disabled||(!['reset','resetAppearance'].includes(action)&&!p.enabled));
     if(['expand','collapse'].includes(action)) {
       button.dataset.action=`dynamicIsland-${p.expanded?'collapse':'expand'}`;

@@ -52,7 +52,7 @@ bool WeatherTooltip::Attach(HWND owner){
         if(!SendMessageW(window_,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info))){Stop();return false;}
     }
     RECT r{};GetClientRect(owner_,&r);const auto dpi=GetDpiForWindow(owner_);const float scale=96.f/(dpi?dpi:96);
-    Resize(r.right*scale,r.bottom*scale);
+    Resize(r.right*scale,r.bottom*scale,style_);
     return true;
 }
 void WeatherTooltip::Update(const WeatherReading& reading){
@@ -69,17 +69,13 @@ void WeatherTooltip::Update(const WeatherReading& reading){
         SendMessageW(window_,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&info));
     }
 }
-void WeatherTooltip::Resize(float w,float h){
+void WeatherTooltip::Resize(float w,float h,int style){
+    style_=style;
     if(!window_)return;
     auto dpi=GetDpiForWindow(owner_);if(!dpi)dpi=96;
-    if(w==width_&&h==height_&&dpi==dpi_)return;
-    width_=w;height_=h;dpi_=dpi;
-    const auto layout=WeatherLayoutFor(w,h);
-    const float left=layout.left,top=layout.top,hourWidth=layout.hourWidth;
-    std::array<WidgetRect,9> rects;
-    rects[0]={left,std::max(24.f,top),w-2*left,top+41-std::max(24.f,top)};
-    rects[1]={};rects[8]={20,h-14,w-40,12};
-    for(std::size_t i=0;i<6;++i)rects[i+2]={left+static_cast<float>(i)*(hourWidth+5),layout.hourTop,hourWidth,layout.hourHeight};
+    if(w==width_&&h==height_&&dpi==dpi_&&style==shown_)return;
+    width_=w;height_=h;dpi_=dpi;shown_=style;
+    const auto rects=WeatherTipRects(w,h,style);
     const auto pixel=[dpi](float value){return static_cast<LONG>(std::lround(value*dpi/96));};
     for(std::size_t i=0;i<rects.size();++i){
         const auto& r=rects[i];TTTOOLINFOW info{};info.cbSize=TTTOOLINFOW_V2_SIZE;info.hwnd=owner_;info.uId=i+1;
@@ -89,6 +85,6 @@ void WeatherTooltip::Resize(float w,float h){
 }
 void WeatherTooltip::Stop(){
     if(window_)DestroyWindow(window_);
-    window_=nullptr;owner_=nullptr;text_={};width_=height_=0;dpi_=0;
+    window_=nullptr;owner_=nullptr;text_={};width_=height_=0;dpi_=0;shown_=0;
 }
 }

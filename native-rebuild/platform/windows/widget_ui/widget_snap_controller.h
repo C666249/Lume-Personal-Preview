@@ -57,7 +57,7 @@ public:
         neighbors_=neighbors.windows;
         MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);
         if(!GetMonitorInfoW(MonitorFromRect(&bounds,MONITOR_DEFAULTTONEAREST),&monitor))return;
-        const auto result=widget::ResolveWidgetMove(Geometry(bounds),neighbors.bounds,Geometry(monitor.rcWork),state_);
+        const auto result=widget::ResolveWidgetMove(Geometry(bounds),neighbors.bounds,Geometry(monitor.rcWork),state_,widget::SnapSpacing(GetDpiForWindow(owner_)));
         const LONG width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
         bounds.left=static_cast<LONG>(std::lround(result.x));bounds.top=static_cast<LONG>(std::lround(result.y));
         bounds.right=bounds.left+width;bounds.bottom=bounds.top+height;
@@ -73,7 +73,7 @@ public:
         }
         Neighbors neighbors{owner_,{},{}};
         EnumWindows(Collect,reinterpret_cast<LPARAM>(&neighbors));
-        state_=widget::DetectWidgetResize(Geometry(bounds),edges,neighbors.bounds);
+        state_=widget::DetectWidgetResize(Geometry(bounds),edges,neighbors.bounds,widget::SnapSpacing(GetDpiForWindow(owner_)));
         Publish(neighbors.windows);
     }
 private:

@@ -11,6 +11,8 @@ namespace lume::platform::windows {
 // copies or links and the original stays where Lume refers to it. Missing
 // paths are skipped; returns the effect performed, or DROPEFFECT_NONE.
 DWORD DragPathsOut(HWND source, const std::vector<std::wstring>& paths);
+// Explicit tray handoff: the user may choose a normal Shell move as well.
+DWORD DragPathsOutWithEffect(HWND source,const std::vector<std::wstring>& paths,DWORD allowed);
 
 struct DragOutResult {
     DWORD effect = 0;  // DROPEFFECT_NONE (oleidl.h)
@@ -24,8 +26,9 @@ DragOutResult DragPathsOutToDesktop(HWND source, const std::vector<std::wstring>
 // The screen point is over Explorer's desktop (its icon view or wallpaper
 // host), not over a program window or the taskbar.
 bool OverDesktop(POINT screen);
-// The screen point is over another program's window, or an icon organizer
-// (which takes dropped files). Lume's other desktop surfaces (clock, Dock,
-// widgets), the taskbar and the desktop itself do not count.
+// The screen point is over another program's window, or over a Lume window
+// that takes dropped files: an icon organizer, the island while its file tray
+// is on, the 时光 widget (window_ids::FileDropProp). Lume's other desktop
+// surfaces (clock, Dock, widgets), the taskbar and the desktop itself do not count.
 bool OverProgram(POINT screen);
 }

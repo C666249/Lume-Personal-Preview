@@ -18,7 +18,11 @@ export function mountSettingsChoice(root) {
   function close(restore=false) {
     if(!active)return;
     const {entry,popup}=active;active=null;
-    entry.trigger.setAttribute('aria-expanded','false');popup.remove();
+    entry.trigger.setAttribute('aria-expanded','false');
+    // The shared motion controller keeps outgoing pixels until its collapse
+    // finishes. Without that controller (or with reduced motion), remove now.
+    const closing=new view.CustomEvent('lume-menu-close',{bubbles:true,cancelable:true});
+    if(popup.dispatchEvent(closing))popup.remove();
     if(restore&&visible(entry.source))entry.trigger.focus({preventScroll:true});
   }
   function sync(entry) {
@@ -103,7 +107,7 @@ export function mountSettingsChoice(root) {
     close();
     const {source,trigger,time}=entry,popup=doc.createElement('div'),labels=words(source);
     popup.className='settings-choice-popup'+(time?' settings-choice-popup--time':'')+
-      (trigger.closest('.settings--sidebar, .DesktopBeautyLayout')?' settings-choice-popup--desktop-beauty':'');
+      (trigger.closest('.settings--sidebar, .DesktopBeautyLayout, .application-settings')?' settings-choice-popup--desktop-beauty':'');
     popup.id=trigger.getAttribute('aria-controls');popup.dataset.settingsChoicePopup=time?'time':'select';
     popup.setAttribute('role',time?'dialog':'listbox');popup.setAttribute('aria-label',labelOf(source)||labels.time);
     active={entry,popup,value:source.value,draft:/^\d{2}:\d{2}$/.test(source.value)?source.value:'00:00'};

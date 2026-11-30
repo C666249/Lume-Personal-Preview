@@ -1639,9 +1639,10 @@ struct LaunchpadWindow::Impl {
         p.size = sizeof(p);
         p.owner = window;
         p.frosted = frosted;
+        p.studioScope = lume::platform::windows::glass_scope::Dock; // Part of the Dock: one glass with it.
         // Frosted: exactly the desktop widgets' material profile, so the
-        // launchpad and the widgets cannot drift apart. Liquid: the original
-        // Dock profile, because the liquid shader derives refraction from it.
+        // launchpad and the widgets cannot drift apart. Liquid glass ignores
+        // the profile.
         p.opticalProfile = frosted ? 1 : 3;
         p.lightForeground = 1;
         p.cornerRadius = Radius() * std::min(s, 1.f);

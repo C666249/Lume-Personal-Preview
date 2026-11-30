@@ -84,7 +84,7 @@ int main() {
               "enabled setting restores on application startup");
         auto reply=session.HandleMessage(L"v1|minimize|reset");
         Check(reply && session.Running() && session.Preferences().durationMs==450 &&
-              session.Preferences().engine==minimize_animation::Engine::Modern,"reset preserves enable and source defaults");
+              session.Preferences().engine==minimize_animation::Engine::Classic,"reset restores duration and keeps the selected engine and enabled state");
         reply=session.HandleMessage(L"v1|minimize|enabled|false");
         Check(reply && Json(*reply)["saved"]==true && !session.Running(),"disable is durable");
     }

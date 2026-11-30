@@ -73,6 +73,32 @@ month-picker frosted panel geometry.
 | 4 | (reserved) | scene downsampled 4x, then the same kernel |
 | 6 | liquid desktop widgets | profile 1 appearance with a small blend of size-scaled bevel refraction |
 
+液态玻璃 (`LumeMaterialParameters::frosted = 0` or `3`, `materials/liquid-glass-studio.h`) is a
+separate pixel shader, not an optical profile: a port of the final render path of
+iyinchao/liquid-glass-studio (`fragment-main.glsl`, `fragment-bg.glsl`). The earlier liquid
+shader is reachable only through the hidden value `frosted = 4`. The outline and its
+constants come from `studio-shape.h` (rounded rectangle, island, annulus); the constant
+buffer is 2368 bytes for this shader.
+
+Its controls are `LumeStudioSettings` (`material_api.h`; defaults are the reference
+defaults). Every component has its own set: `LumeMaterialParameters::studioScope` names the
+set a surface uses (`glass_scope.h`), and `LumeMaterialSetStudioSettings(scope, settings)`
+replaces one set while surfaces are live (null restores the defaults). The shell keeps the
+sets in `apps/shell/glass_settings_session.cpp` and passes them through
+`WidgetMaterialRuntime::SetStudioSettings`, which also replays them when the DLL attaches.
+
+The shadow is subtracted from the captured desktop outside the lens, as in the reference.
+The engine widens the window region, swap chain, scissor and capture margin to the
+shadow's reach (`SurfaceExtent` in `material_engine.cpp`, at most 160 DIP; 24 px for the
+other materials) and makes the surface window layered, so the wide margin does not take
+mouse clicks. Overlay discs and panels on such a widget keep the frosted shader.
+`lume-material-studio-shader-test` renders the shader on WARP; `--dump <directory>
+[background.bmp]` writes composited bitmaps.
+
+The shared Direct3D immediate context is guarded by `context_mutex.h`: a glass thread
+still answers z-order requests (`GlassRestackMessage`) while it waits for the lock. A
+canvas cut off by a desktop edge is kept during short moves as long as it is no larger
+than the unclipped one.
 The frosted pane tint lives in one branch (`materials/frosted-glass.h`):
 
 | surface | colour |

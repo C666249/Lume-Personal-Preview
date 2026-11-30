@@ -147,11 +147,16 @@ struct OrganizerIconCache::Impl {
         }
         return SetPaths(paths,std::move(callback),size);
     }
-    void Stop(){
+    void Suspend(){
         cancelled=true;
         if(worker.joinable())worker.join();
         std::lock_guard<std::mutex> lock(mutex);
-        cache.clear();wanted.clear();queue.clear();attempts.clear();loading.clear();loadingSize=0;notify={};accepting=false;
+        wanted.clear();queue.clear();loading.clear();loadingSize=0;notify={};accepting=false;
+    }
+    void Stop(){
+        Suspend();
+        std::lock_guard<std::mutex> lock(mutex);
+        cache.clear();attempts.clear();
     }
     std::shared_ptr<const WidgetBitmap> Find(const std::wstring& path)const{
         std::lock_guard<std::mutex> lock(mutex);
@@ -173,6 +178,7 @@ bool OrganizerIconCache::SetPaths(const std::vector<std::wstring>& paths,Notify 
 bool OrganizerIconCache::RetryMissing(){return impl_->RetryMissing();}
 std::shared_ptr<const WidgetBitmap> OrganizerIconCache::Find(const std::wstring& path)const{return impl_->Find(path);}
 std::size_t OrganizerIconCache::CachedPaths()const{std::lock_guard<std::mutex> lock(impl_->mutex);return impl_->cache.size();}
+void OrganizerIconCache::Suspend(){impl_->Suspend();}
 void OrganizerIconCache::Stop(){impl_->Stop();}
 unsigned OrganizerIconCache::ActiveWorkers(){return workers.load();}
 }

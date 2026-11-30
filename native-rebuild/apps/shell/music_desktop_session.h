@@ -27,6 +27,11 @@ struct MusicDesktopSessionOptions {
     std::function<void(const std::wstring&)> notify = {};
     // Worker completion posts to the shell message pump; never drains from the worker.
     std::function<void()> wake = {};
+    // False for a widget added with 新建音乐: the first one alone registers
+    // the system media controls.
+    bool mediaControls = true;
+    // 新建音乐 in the widget's right-click menu.
+    std::function<void()> create = {};
 };
 
 class MusicDesktopSession final {
@@ -47,12 +52,16 @@ public:
     bool Restore();
     void SetMaterialSelectionHandler(NativeMaterialSelectionHandler);
     std::optional<std::wstring> HandleMaterialSelection(const NativeMaterialRequest&);
-    void Update(const music::MusicSnapshot&);
+    // external: the snapshot is of another program's playback (see
+    // MusicDesktopControls::SetExternal).
+    void Update(const music::MusicSnapshot&, bool external = false);
     // Strict version 1, scope "music-desktop", snapshot or setEnabled + bool value.
     // Invalid/unrelated messages return nullopt without side effects.
     // Call Restore before setEnabled. State/snapshot remain available after stop.
     std::optional<std::wstring> HandleMessage(const std::wstring&);
     std::wstring State() const;
+    // Whether the saved preferences have the widget on the desktop.
+    bool Enabled() const;
     bool Running() const;
     void Shutdown();
 

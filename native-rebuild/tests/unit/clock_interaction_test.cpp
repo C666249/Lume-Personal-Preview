@@ -107,7 +107,7 @@ UINT PopupCommand(const PopupDriver& popup) {
 }
 UINT RootIndex(const PopupDriver& popup) {
     // HOME selects the first action; DOWN skips separators in the real menu.
-    switch(popup.rootRow){case 0:return 0;case 1:return 1;case 2:return 2;case 4:return 3;case 5:return 4;case 6:return 5;case 8:return 6;default:return 99;}
+    switch(popup.rootRow){case 0:return 0;case 1:return 2;case 2:return 3;case 4:return 4;case 5:return 5;case 6:return 6;case 8:return 7;default:return 99;}
 }
 UINT ChildIndex(const PopupDriver& popup) {
     if(popup.rootRow==2)return popup.childRow==3?2:popup.childRow==4?3:static_cast<UINT>(popup.childRow);
@@ -192,6 +192,10 @@ void Menu(PopupDriver action) {
             TranslateMessage(&message);DispatchMessageW(&message);}else Sleep(1);}
     if(!action.completed&&!action.timedOut){action.timedOut=true;CloseMenus(Clock());}
     KillTimer(nullptr,timer);activePopup=nullptr;
+    if(action.timedOut || !action.completed)
+        std::cerr<<"popup failure: root="<<action.rootRow<<" child="<<action.childRow
+                 <<" color="<<action.color<<" position="<<action.position<<" stage="<<action.stage
+                 <<" remaining="<<action.childMovesRemaining<<" command="<<action.command<<'\n';
     Check(!action.timedOut && action.completed,"real menu/editor sequence completed before deadline");
     Check(NativeMenus(Clock()).empty()&&!OwnWindow(L"LumeWidgetColorPickerWindow")&&
           !OwnWindow(L"LumeWidgetPositionEditorWindow"),"menu and editors release their windows");
@@ -224,12 +228,26 @@ void VerifyRestart(const std::filesystem::path& path,const std::string& expected
 }
 void VerifyReset(clock::ClockController& controller) {
     const HWND beforeReset = Clock();
-    const auto reset = ui::ClockActionForPage(ui::PageCommand::ClockReset);
+    const auto before = controller.Snapshot();
+    const auto reset = ui::ClockActionForPage(ui::ParsePageCommand(L"v1|clock|reset"));
     Check(reset.has_value() && controller.Handle(*reset), "settings reset applies to the real clock runtime");
     Check(Clock() == beforeReset && controller.Running(), "reset redraws the existing clock surface");
-    for (const auto& profile : controller.Snapshot().profiles)
-        Check(profile.color == 0xffffff && profile.alpha == 255 && !profile.customColor,
-              "settings reset clears all style color and opacity overrides");
+    const auto& after = controller.Snapshot();
+    Check(after.style == before.style && after.Active().x == before.Active().x &&
+          after.Active().y == before.Active().y && after.Active().locked == before.Active().locked,
+          "settings reset preserves the active style, position and lock");
+    Check(after.Active().scale == 100 && after.Active().color == 0xffffff &&
+          after.Active().alpha == 255 && !after.Active().customColor,
+          "settings reset restores the active style size, color and opacity");
+    for (std::size_t i = 0; i < clock::kStyleCount; ++i) {
+        if (i == clock::Index(clock::ParseStyle(after.style))) continue;
+        const auto& profile = after.profiles[i];
+        const auto& previous = before.profiles[i];
+        Check(profile.color == previous.color && profile.alpha == previous.alpha &&
+              profile.customColor == previous.customColor && profile.scale == previous.scale &&
+              profile.x == previous.x && profile.y == previous.y && profile.locked == previous.locked,
+              "other styles keep their independently saved appearance");
+    }
     Check(ui::ClockPageState(controller).find(L"\"customColor\":false") != std::wstring::npos &&
           ui::ClockPageState(controller).find(L"\"alpha\":255") != std::wstring::npos,
           "reset acknowledgement reports the default appearance to settings");
@@ -258,10 +276,13 @@ void Run(bool resetOnly) {
     Check(controller.Restore()&&!controller.Running(),"initial disabled state");
     Check(controller.Handle({clock::ActionType::Enable,1}),"enable native clock");
     if (resetOnly) {
-        for (int style=0;style<3;++style) {
+        for (int style=0;style<static_cast<int>(clock::kStyleCount);++style) {
+            if (clock::Retired(static_cast<clock::Style>(style))) continue;
             Check(controller.Handle({clock::ActionType::SelectStyle,style}), "select style for reset probe");
-            Check(controller.Handle({clock::ActionType::Color,0x123456+style,style*64}), "customize native clock color and opacity");
-            Check(controller.Snapshot().Active().customColor && controller.Snapshot().Active().alpha==style*64,
+            Check(controller.Handle({clock::ActionType::Color,0x123456+style,(style*64)%256}) &&
+                  controller.Handle({clock::ActionType::Scale,110 + style * 10}),
+                  "customize native clock size, color and opacity");
+            Check(controller.Snapshot().Active().customColor && controller.Snapshot().Active().alpha==(style*64)%256,
                   "custom appearance reaches the native runtime before reset");
         }
         VerifyReset(controller);
@@ -270,7 +291,7 @@ void Run(bool resetOnly) {
         Check(Encoded(saved,saved.clock)==expected, "reset defaults are persisted on disk");
         controller.Shutdown();Check(!Clock(), "reset probe releases native surface");
         VerifyRestart(path,expected);
-        std::cout<<"PASS settings reset: all styles, color and opacity, live runtime, disk persistence, fresh-process restart. Evidence: "<<directory.string()<<'\n';
+        std::cout<<"PASS settings reset: current style, size, color and opacity, live runtime, disk persistence, fresh-process restart. Evidence: "<<directory.string()<<'\n';
         return;
     }
     const auto beforeFailedSave=Encoded(preferences,controller.Snapshot());
@@ -284,8 +305,10 @@ void Run(bool resetOnly) {
         "failed write restores the native clock and preserves module and application snapshots");
     const auto afterFailedSave=store.Load(path.string());
     Check(Encoded(afterFailedSave,afterFailedSave.clock)==beforeFailedSave,"failed write preserves persisted settings");
-    for(int style=0;style<3;++style) {
-        Menu({0,style});
+    int styleRow=0;  // Retired styles have no menu row.
+    for(int style=0;style<static_cast<int>(clock::kStyleCount);++style) {
+        if(clock::Retired(static_cast<clock::Style>(style)))continue;
+        Menu({0,styleRow++});
         Check(controller.Snapshot().style==clock::StyleName(static_cast<clock::Style>(style)),"menu changes actual clock style");
         const int beforeCancel=saves;const auto before=Encoded(preferences,controller.Snapshot());
         PopupDriver cancel{0};cancel.cancelMenu=true;Menu(cancel);
@@ -336,7 +359,7 @@ void Run(bool resetOnly) {
         Check(std::abs((bounds.left+bounds.right)-(monitor.rcWork.left+monitor.rcWork.right))<=2&&
               bounds.top==topBeforeHorizontalCenter&&controller.Snapshot().Active().y==yBeforeHorizontalCenter,
               "horizontal center preserves vertical position and centers visible native bounds");
-        Menu({5});Check(openSettings==style+1,"open settings routed once without closing clock");
+        Menu({5});Check(openSettings==styleRow,"open settings routed once without closing clock");
         Check(ui::ClockPageState(controller).find(L"\"running\":true")!=std::wstring::npos,"page snapshot reflects running native state");
         std::cout<<"PASS style "<<clock::StyleName(static_cast<clock::Style>(style))<<": menus, cancel/confirm, scale bounds, locks, drag lifecycle, center, settings route\n";
     }

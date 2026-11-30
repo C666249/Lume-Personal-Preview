@@ -1,8 +1,9 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect} from './settings-frame.js';
+import {settingsFrame,settingsGroup,settingsSelect,syncSettingsControlBusy,syncSettingsSelect,settingsReset} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 
-const themes=()=>[['spacious',t('经典','Classic')],['split',t('舒展','Spacious')],['todo',t('待办','Todo')]];
+const themes=()=>[['spacious',t('样式一','Style 1')],['split',t('样式二','Style 2')],['todo',t('样式三','Style 3')],['island',t('样式四','Style 4')],['tile',t('样式五','Style 5')],['grid',t('样式六','Style 6')],['countdown',t('样式七','Style 7')],['remaining',t('样式八','Style 8')]];
 const materials=()=>[['solid',t('普通','Standard')],['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')]];
 const stageNote=state=>t('日程仅保存在本机。Lume 运行时会按设置弹出提醒，关闭日历仍可提醒；从托盘退出 Lume 后不再提醒。日程编辑表单和提醒窗当前使用纯色显示。','Events are stored only on this device. Reminders work while Lume is running, even with the calendar closed. Exiting Lume from the tray stops reminders. Event forms and reminder windows currently use solid colors. ')+({
   'native-ready':t('日历原生玻璃材质已启用。','Native calendar glass is enabled.'),'native-starting':t('正在准备日历材质。','Preparing the calendar material.'),
@@ -35,10 +36,12 @@ export function calendarPage(state,tab='settings') {
   const p=state.calendar,disabled=state.calendarStatus==='saving';
   const note=`<p class="calendar-stage-note">${h(stageNote(state))}</p>`;
   const body=tab==='settings' ?
-    `<div class="setting-row"><label for="calendar-theme">${t('日历主题','Calendar theme')}</label>${settingsSelect('calendar-theme',t('日历主题','Calendar theme'),p.theme,themes(),disabled)}</div>`+
-    `<div class="setting-row"><label for="calendar-material">${t('材质设置','Material')}</label>${settingsSelect('calendar-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`+
-    colorControl('textColor',t('字体颜色','Text color'),p.textColor,disabled)+colorControl('highlightColor',t('高亮颜色','Highlight color'),p.highlightColor,disabled)+
-    `<div class="reset-row"><button class="reset" data-action="calendar-reset" ${disabled?'disabled':''}>${t('恢复默认','Restore defaults')}</button></div>` :
+    settingsGroup(`<div class="setting-row"><label for="calendar-theme">${t('日历样式','Calendar style')}</label>${settingsSelect('calendar-theme',t('日历样式','Calendar style'),p.theme,themes(),disabled)}</div>`+
+      `<div class="setting-row"><label for="calendar-material">${t('材质设置','Material')}</label>${settingsSelect('calendar-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`,t('外观','Appearance'))+
+    glassSettingsSection('calendar')+
+    settingsGroup(colorControl('panelColor',t('组件颜色','Component color'),p.panelColor??'#2c2c2e',disabled)+
+    colorControl('textColor',t('文字颜色','Text color'),p.textColor,disabled)+colorControl('highlightColor',t('强调颜色','Accent color'),p.highlightColor,disabled),t('颜色','Colors'))+
+    settingsReset('calendar-reset',disabled,{currentStyle:true}) :
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${description}</p><p>${t('组件可独立启用，桌面位置随拖拽保存。退出 Lume 时，组件会一同关闭。','Enable the widget independently. Its position is saved when dragged. The widget closes when you exit Lume.')}</p>${note}</div>`;
   return settingsFrame({title:t('日历','Calendar'),description,tab,body,status:calendarStatus(state),error:state.calendarStatus==='error',scope:'calendar'});
 }
@@ -51,14 +54,15 @@ export function syncCalendarControls(root,state) {
   });
   syncSettingsSelect(root,'calendar-theme',state.calendar.theme,themes(),disabled);
   syncSettingsSelect(root,'calendar-material',state.calendar.material,materials(),disabled);
-  for(const key of ['textColor','highlightColor']) {
+  for(const key of ['panelColor','textColor','highlightColor']) {
     const button=root.querySelector(`[data-action="calendar-${key}"]`);
     if(!button) continue;
     button.disabled=disabled;
-    button.querySelector('.calendar-color-value').textContent=state.calendar[key].toUpperCase();
-    button.querySelector('.calendar-color-swatch').style.backgroundColor=state.calendar[key];
+    const color=state.calendar[key]??'#2c2c2e';
+    button.querySelector('.calendar-color-value').textContent=color.toUpperCase();
+    button.querySelector('.calendar-color-swatch').style.backgroundColor=color;
   }
-  const reset=root.querySelector('[data-action="calendar-reset"]');if(reset) reset.disabled=disabled;
+  const reset=root.querySelector('[data-action="calendar-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
   const status=root.querySelector('[data-settings-scope="calendar"] .status');
   if(status) {
     status.textContent=calendarStatus(state);status.hidden=!status.textContent;

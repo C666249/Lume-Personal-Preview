@@ -4,6 +4,9 @@ import {performancePage,performanceNotice,syncPerformanceControls} from './perfo
 import {spectrumPage,spectrumNotice,syncSpectrumControls} from './spectrum.js';
 import {todayTodoPage,todayTodoNotice,syncTodayTodoControls} from './today-todo.js';
 import {almanacPage,almanacNotice,syncAlmanacControls} from './almanac.js';
+import {pomodoroPage,pomodoroNotice,syncPomodoroControls} from './pomodoro.js';
+import {countdownPage,countdownNotice,syncCountdownControls} from './countdown.js';
+import {momentsPage,momentsNotice,syncMomentsControls} from './moments.js';
 import {weatherPage,weatherNotice,syncWeatherControls} from './weather.js';
 import {organizerPage,organizerNotice,syncOrganizerControls} from './organizer.js';
 import {desktopIconsPage,desktopIconsNotice,syncDesktopIconsControls} from './desktop-icons.js';
@@ -37,6 +40,9 @@ const pages=[
   {scope:'spectrum',messages:['spectrum-state'],render:spectrumPage,sync:syncSpectrumControls,notice:spectrumNotice},
   {scope:'todayTodo',messages:['todayTodo-state'],render:todayTodoPage,sync:syncTodayTodoControls,notice:todayTodoNotice},
   {scope:'almanac',messages:['almanac-state'],render:almanacPage,sync:syncAlmanacControls,notice:almanacNotice},
+  {scope:'pomodoro',messages:['pomodoro-state'],render:pomodoroPage,sync:syncPomodoroControls,notice:pomodoroNotice},
+  {scope:'countdown',messages:['countdown-state'],render:countdownPage,sync:syncCountdownControls,notice:countdownNotice},
+  {scope:'moments',messages:['moments-state'],render:momentsPage,sync:syncMomentsControls,notice:momentsNotice},
   {scope:'weather',messages:['weather-state'],render:weatherPage,sync:syncWeatherControls,notice:weatherNotice},
   {scope:'organizer',messages:['organizer-state'],render:organizerPage,sync:syncOrganizerControls,notice:organizerNotice},
   {scope:'icons',messages:['icons-state'],render:desktopIconsPage,sync:syncDesktopIconsControls,notice:desktopIconsNotice},

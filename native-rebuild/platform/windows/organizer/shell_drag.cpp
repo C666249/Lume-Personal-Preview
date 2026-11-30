@@ -21,7 +21,9 @@ bool OverProgram(POINT screen) {
     if (!root || OverDesktop(screen)) return false;
     DWORD owner = 0;
     GetWindowThreadProcessId(root, &owner);
-    if (owner == GetCurrentProcessId()) return GetPropW(root, lume::window_ids::DesktopShelfProp) != nullptr;
+    if (owner == GetCurrentProcessId())
+        return GetPropW(root, lume::window_ids::DesktopShelfProp) != nullptr ||
+               GetPropW(root, lume::window_ids::FileDropProp) != nullptr;
     wchar_t name[32]{};
     return !(GetClassNameW(root, name, 32) &&
              (!wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd")));
@@ -58,7 +60,7 @@ public:
 private:
     ULONG references_ = 1;
 };
-DragOutResult Drag(HWND source, const std::vector<std::wstring>& paths, bool desktopTakesBack) {
+DragOutResult Drag(HWND source, const std::vector<std::wstring>& paths, bool desktopTakesBack,DWORD allowed=DROPEFFECT_COPY|DROPEFFECT_LINK) {
     using Microsoft::WRL::ComPtr;
     if (paths.empty()) return {};
     const HRESULT ole = OleInitialize(nullptr);
@@ -85,7 +87,7 @@ DragOutResult Drag(HWND source, const std::vector<std::wstring>& paths, bool des
     DragOutResult result;
     // A null drop source uses the shell's own, which also shows the drag image.
     const HRESULT dropped = SHDoDragDrop(source, data.Get(), desktopTakesBack ? &desktopSource : nullptr,
-                                         DROPEFFECT_COPY | DROPEFFECT_LINK, &result.effect);
+                                         allowed, &result.effect);
     result.desktop = desktopSource.desktop;
     if (dropped != DRAGDROP_S_DROP) result.effect = DROPEFFECT_NONE;
     return result;
@@ -93,6 +95,9 @@ DragOutResult Drag(HWND source, const std::vector<std::wstring>& paths, bool des
 }
 DWORD DragPathsOut(HWND source, const std::vector<std::wstring>& paths) {
     return Drag(source, paths, false).effect;
+}
+DWORD DragPathsOutWithEffect(HWND source,const std::vector<std::wstring>& paths,DWORD allowed){
+    return Drag(source,paths,false,allowed&(DROPEFFECT_COPY|DROPEFFECT_MOVE|DROPEFFECT_LINK)).effect;
 }
 DragOutResult DragPathsOutToDesktop(HWND source, const std::vector<std::wstring>& paths) {
     return Drag(source, paths, true);

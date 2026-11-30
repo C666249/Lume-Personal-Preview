@@ -91,16 +91,16 @@ int main() {
         Check(!session.HandlePage(P::ClockEnable,nullptr),"clock command is outside calendar boundary");
         Check(Has(session.HandlePage(P::CalendarEnable,nullptr),L"\"saved\":true") && session.Running(),"enable actual native calendar and persist");Pump();
         {
-            const auto material=session.Snapshot().material;
+            const auto material=session.Snapshot().MaterialChoice();
             unsigned requests=0;P selected=P::Invalid;HWND source=nullptr;
             session.SetMaterialSelectionHandler([&](P command,HWND owner){++requests;selected=command;source=owner;});
             session.HandleNative({calendar::ActionType::Material,static_cast<int>(calendar::Material::Solid)});
             Check(requests==1&&selected==P::CalendarSolid&&source==session.Handle(),"native material intent reaches the host with its source window");
-            Check(session.Snapshot().material==material,"native material intent does not apply before host consent coordination");
-            Check(Has(session.HandlePage(selected,source),L"\"saved\":true")&&session.Snapshot().material==calendar::Material::Solid&&requests==1,"host replay applies the material without requesting it recursively");
+            Check(session.Snapshot().MaterialChoice()==material,"native material intent does not apply before host consent coordination");
+            Check(Has(session.HandlePage(selected,source),L"\"saved\":true")&&session.Snapshot().MaterialChoice()==calendar::Material::Solid&&requests==1,"host replay applies the material without requesting it recursively");
             session.SetMaterialSelectionHandler({});
             session.HandleNative({calendar::ActionType::Material,static_cast<int>(material)});
-            Check(session.Snapshot().material==material,"isolated sessions retain native material handling without a host port");
+            Check(session.Snapshot().MaterialChoice()==material,"isolated sessions retain native material handling without a host port");
         }
         Check(session.LoadStatus()==calendar::LoadStatus::Loaded,"only explicit successful save clears load status");
         Check(Has(session.HandlePage(P::CalendarSplit,nullptr),L"\"theme\":\"split\""),"switch split");Pump();
@@ -123,9 +123,17 @@ int main() {
         files.Read(path,retained);Check(retained==bytes,"cancel and suppressed bounds perform no save");
         auto accepted=Edit(session,owner,P::CalendarTextColor,Accept);
         Check(Has(accepted,L"#11223344") && Has(accepted,L"\"saved\":true"),"native RGBA confirmation persists exact channels");
+        Check(Has(session.HandlePage(P::CalendarFrostedGlass,owner),L"\"saved\":true"),"set glass before editing panel color");
+        const auto panelBefore=session.Snapshot().PanelColor();
+        auto panelCancelled=Edit(session,owner,P::CalendarPanelColor,[](HWND picker){SendMessageW(picker,WM_KEYDOWN,VK_ESCAPE,0);});
+        Check(Has(panelCancelled,L"\"result\":\"cancelled\"")&&session.Snapshot().PanelColor().rgb==panelBefore.rgb&&
+            session.Snapshot().MaterialChoice()==calendar::Material::FrostedGlass,"cancelled panel color keeps the material and color");
+        auto panelAccepted=Edit(session,owner,P::CalendarPanelColor,Accept);
+        Check(Has(panelAccepted,L"\"panelColor\":\"#11223344\"")&&Has(panelAccepted,L"\"saved\":true")&&
+            session.Snapshot().MaterialChoice()==calendar::Material::Solid,"panel color editor applies RGBA and switches to solid material");
         std::filesystem::create_directory(blocked);
         auto failed=Edit(session,owner,P::CalendarHighlightColor,Accept);
-        Check(Has(failed,L"\"error\":\"save\"") && session.Snapshot().highlightColor.rgb==0x0a84ff,"native RGBA failed save rolls back");
+        Check(Has(failed,L"\"error\":\"save\"") && session.Snapshot().HighlightColor().rgb==0x0a84ff,"native RGBA failed save rolls back");
         std::filesystem::remove(blocked);files.Read(path,bytes);
         auto destroyed=Edit(session,owner,P::CalendarHighlightColor,[&](HWND){DestroyWindow(owner);});
         Check(Has(destroyed,L"\"result\":\"cancelled\""),"owner destruction cancels native editor");
@@ -137,7 +145,9 @@ int main() {
     }
     {
         CalendarSession reloaded(instance,path,{},{});Check(reloaded.Restore() && reloaded.Running(),"new session rebuilds persisted actual runtime");
-        Check(reloaded.Snapshot().textColor.rgb==0x112233 && reloaded.Snapshot().textColor.alpha==68,"reopened RGBA");
+        Check(reloaded.Snapshot().TextColor().rgb==0x112233 && reloaded.Snapshot().TextColor().alpha==68,"reopened RGBA");
+        Check(reloaded.Snapshot().PanelColor().rgb==0x112233&&reloaded.Snapshot().PanelColor().alpha==68&&
+            reloaded.Snapshot().MaterialChoice()==calendar::Material::Solid,"panel RGBA and solid material persist after reopening");
         reloaded.Shutdown();
     }
     files.Write(path,"bad-primary");
@@ -173,6 +183,33 @@ int main() {
         Check(session.LoadStatus()==calendar::LoadStatus::RecoveredBackup&&!files.Exists(automaticPath),"recovered startup automatic bounds never recreates main file");
         session.HandleNative({calendar::ActionType::Bounds,30,40,600,400});
         Check(session.LoadStatus()==calendar::LoadStatus::Loaded&&files.Exists(automaticPath),"user bounds after ignored startup placement saves recovery");
+    }
+    {
+        const auto islandPath=(root/L"island-weather.json").u8string();
+        CalendarSession session(instance,islandPath,{},{});
+        std::vector<bool> weatherRequests;
+        session.SetWeatherConsumer([&](bool value){weatherRequests.push_back(value);});
+        Check(session.Restore(),"fresh island fixture restores");
+        session.HandlePage(P::CalendarIsland,nullptr);
+        Check(weatherRequests.empty(),"disabled island does not request weather");
+        Check(Has(session.HandlePage(P::CalendarEnable,nullptr),L"\"saved\":true"),"island enables");Pump();
+        Check(weatherRequests==std::vector<bool>{true},"island acquires the shared weather consumer only once");
+        Check(Has(session.HandlePage(P::CalendarLiquidGlass,nullptr),L"\"material\":\"liquid-glass\"") &&
+            Has(session.HandlePage(P::CalendarFrostedGlass,nullptr),L"\"material\":\"frosted-glass\""),
+            "style four accepts both real glass material commands");
+        Check(Has(session.HandlePage(P::CalendarReset,nullptr),L"\"theme\":\"island\"") &&
+            session.Snapshot().MaterialChoice()==calendar::Material::LiquidGlass && session.Snapshot().HighlightColor().rgb==0xff453a &&
+            session.Snapshot().Active()->width==320 && session.Snapshot().Active()->height==152 && session.Running(),
+            "style four reset preserves its own selection and restores its size, material, and palette");
+        Check(weatherRequests==std::vector<bool>{true},"reset keeps the style four weather subscription");
+        platform::windows::CalendarWeather reading;reading.available=true;reading.temperature=15;reading.condition=L"阴";
+        session.SetWeather(reading);
+        session.HandlePage(P::CalendarSplit,nullptr);
+        Check(weatherRequests==std::vector<bool>({true,false}),"switching to another calendar releases its weather request");
+        session.HandlePage(P::CalendarIsland,nullptr);session.HandlePage(P::CalendarDisable,nullptr);
+        Check(weatherRequests==std::vector<bool>({true,false,true,false}),"disabling island releases weather without polling");
+        session.HandlePage(P::CalendarEnable,nullptr);session.Shutdown();
+        Check(weatherRequests==std::vector<bool>({true,false,true,false,true,false}),"shutdown releases island weather");
     }
     Check(platform::windows::GetCalendarPreferencesPath()==(local/L"Lume"/L"calendar-preferences.json").u8string(),"calendar path isolated from unchanged clock path");
     Check(platform::windows::GetUiPreferencesPath()==(local/L"Lume"/L"ui-preferences.json").u8string(),"clock filename unchanged");

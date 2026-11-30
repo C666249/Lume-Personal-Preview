@@ -12,12 +12,13 @@ public:
     ~WeatherTooltip();
     bool Attach(HWND);
     void Update(const WeatherReading&);
-    void Resize(float width,float height);
+    void Resize(float width,float height,int style=1);
     void Stop();
 private:
     HWND owner_=nullptr,window_=nullptr;
     WeatherTipText text_;
     float width_=0,height_=0;
     unsigned dpi_=0;
+    int style_=1,shown_=0;  // Asked for, and the one the tool areas follow.
 };
 }

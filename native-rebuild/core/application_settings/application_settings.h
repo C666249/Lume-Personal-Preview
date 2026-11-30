@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace lume::application_settings {
-inline constexpr char CurrentVersion[] = "1.1.4";
+inline constexpr char CurrentVersion[] = "1.1.5";
 inline constexpr char NativeRuntime[] = "native-win32";
 inline constexpr char NativeChannel[] = "native-verification";
 inline constexpr char ManifestUrl[] = "https://lumedesktop.com/updates.json";
@@ -24,6 +24,7 @@ struct Preferences {
     // 75 preserves the current manager layout; smaller values scale it as a whole.
     int interfaceScale = 75;
     std::vector<std::string> gamePrograms;
+    std::string uiTheme = "dark-violet";
 };
 enum class ReadStatus { Missing, Loaded, Failed };
 struct FileRead {
@@ -115,6 +116,7 @@ public:
     bool Load();
     bool Restore();
     bool SetLanguage(const std::string& language);
+    bool SetUiTheme(const std::string& theme);
     bool SetInterfaceScale(int percent);
     bool SetGamePrograms(std::vector<std::string> programs);
     bool SetBalancedMode(bool enabled);

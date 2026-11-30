@@ -79,6 +79,9 @@ export const widgets = [
     title: "音频频谱",
     description: "跟随电脑正在播放的声音，在桌面显示彩色音频频谱。",
   },
+  { id: "pomodoro", title: "番茄钟", description: "用番茄工作法计时：专注、短休息、长休息。" },
+  { id: "moments", title: "时光", description: "把自己的照片和视频放在桌面上，多个时轮流显示。" },
+  { id: "countdown", title: "倒数日", description: "倒数到一个日子，或从一个日子起正数：节日、生日、纪念日。" },
   {
     id: "notes",
     title: "便签",
@@ -108,6 +111,9 @@ const englishItems = {
   almanac: ["Almanac", "Display the lunar calendar and daily auspicious and inauspicious activities."],
   performance: ["Performance", "View CPU, GPU, memory and network status on your desktop."],
   music: ["Music", "Display the current Lume Music track and progress, with playback and track controls."],
+  pomodoro: ["Tomato timer", "Time your work with focus sessions, short breaks and long breaks."],
+  moments: ["Moments", "Put your own photos and videos on the desktop; several take turns."],
+  countdown: ["Countdown", "Count down to a day or up from one: a holiday, a birthday, an anniversary."],
   spectrum: ["Audio spectrum", "Show a colourful audio spectrum of whatever your computer is playing."],
   organizer: ["Icon organizer", "Organize shortcuts, files and folders on your desktop."],
 };

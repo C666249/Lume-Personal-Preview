@@ -165,6 +165,90 @@ void WrappedNames(){
         HitOrganizer(420,392,collection,first.x+first.width/2,first.y+first.height-4).kind==OrganizerHit::Kind::Item,
         "the wrapped label is part of the item hit target");
 }
+void IconSpacingAndNameVisibility(){
+    auto collection=Collection();
+    collection.iconScale=100;
+    collection.showNames=false;
+    collection.iconSpacing=0;
+    const auto tight=LayoutOrganizer(420,392,collection);
+    collection.iconSpacing=6;
+    const auto close=LayoutOrganizer(420,392,collection);
+    collection.iconSpacing=24;
+    const auto loose=LayoutOrganizer(420,392,collection);
+    const auto firstRowCount=[&](const OrganizerLayout& layout){
+        const auto y=layout.cells.front().bounds.y;
+        return static_cast<std::size_t>(std::count_if(layout.cells.begin(),layout.cells.end(),[&](const auto& cell){
+            return Near(cell.bounds.y,y);
+        }));
+    };
+    const auto verifySpacing=[&](const OrganizerLayout& layout,float expected,const char* message){
+        const auto columns=firstRowCount(layout);
+        const auto& first=layout.cells.front().bounds;
+        const auto& second=layout.cells.at(1).bounds;
+        Check(Near(second.x-first.x-first.width,expected),message);
+        Check(columns<layout.cells.size()&&Near(layout.cells[columns].bounds.y-first.y-first.height,expected),message);
+        const float right=layout.viewport.x+layout.viewport.width-layout.cells[columns-1].bounds.x-
+            layout.cells[columns-1].bounds.width;
+        Check(Near(first.x-layout.viewport.x,right),"tight grid remains centered in its viewport");
+    };
+    verifySpacing(tight,0,"zero spacing reaches the icon edges horizontally and vertically");
+    verifySpacing(close,6,"six DIP spacing is the measured icon gap on both axes");
+    verifySpacing(loose,24,"maximum spacing is the measured icon gap");
+
+    collection.iconSpacing=8;
+    collection.showNames=true;
+    const auto namedCollection=collection;
+    const auto labeled=LayoutOrganizer(420,392,namedCollection);
+    collection.showNames=false;
+    const auto hidden=LayoutOrganizer(420,392,collection);
+    const auto namedColumns=firstRowCount(labeled),hiddenColumns=firstRowCount(hidden);
+    Check(Near(labeled.cells[0].bounds.y,hidden.cells[0].bounds.y)&&
+        hidden.cells[0].bounds.height<labeled.cells[0].bounds.height&&
+        hidden.cells[hiddenColumns].bounds.y-hidden.cells[0].bounds.y<
+            labeled.cells[namedColumns].bounds.y-labeled.cells[0].bounds.y,
+        "hiding names keeps the icon position and reclaims label space");
+    const auto icon=std::make_shared<const WidgetBitmap>(WidgetBitmap{1,1,{0xffff00ffu}});
+    const OrganizerImage image=[&](const auto&){return icon;};
+    auto singleNamed=namedCollection;singleNamed.items.resize(1);
+    auto singleHidden=singleNamed;singleHidden.showNames=false;
+    const auto withNames=Paint(singleNamed,{},nullptr,96,image);
+    const auto withoutNames=Paint(singleHidden,{},nullptr,96,image);
+    const auto first=LayoutOrganizer(420,392,singleNamed).cells.front().bounds;
+    Check(Difference(withNames,withoutNames,{first.x+3,first.y+60,first.width-6,24},96)>0,
+        "disabled icon names do not paint label pixels");
+
+    auto namedSpacing=singleNamed;
+    namedSpacing.items.resize(2);
+    namedSpacing.iconSpacing=0;
+    const auto namedTight=LayoutOrganizer(420,392,namedSpacing);
+    namedSpacing.iconSpacing=6;
+    const auto namedClose=LayoutOrganizer(420,392,namedSpacing);
+    Check(Near(namedTight.cells[1].bounds.x-namedTight.cells[0].bounds.x-44,0)&&
+        Near(namedClose.cells[1].bounds.x-namedClose.cells[0].bounds.x-44,6),
+        "spacing controls visible icon edges while names remain enabled");
+    const auto coloredIcon=std::make_shared<const WidgetBitmap>(WidgetBitmap{1,1,{0xffff00ffu}});
+    const OrganizerImage coloredImage=[&](const auto&){return coloredIcon;};
+    const auto visibleRuns=[&](int spacing){
+        namedSpacing.iconSpacing=spacing;
+        const auto layout=LayoutOrganizer(420,392,namedSpacing);
+        const auto bitmap=Paint(namedSpacing,{},nullptr,96,coloredImage);
+        const auto y=static_cast<unsigned>(layout.cells.front().bounds.y+24);
+        std::vector<std::pair<unsigned,unsigned>> runs;
+        bool inside=false;
+        for(unsigned x=0;x<bitmap.width;++x){
+            const bool pixel=y<bitmap.height&&bitmap.pixels[static_cast<std::size_t>(y)*bitmap.width+x]==0xffff00ffu;
+            if(pixel&&!inside){runs.emplace_back(x,x);inside=true;}
+            else if(pixel)runs.back().second=x;
+            else inside=false;
+        }
+        return runs;
+    };
+    const auto touchingRuns=visibleRuns(0);
+    const auto separatedRuns=visibleRuns(6);
+    Check(touchingRuns.size()==1,"zero spacing joins adjacent icon pixels in the real canvas");
+    Check(separatedRuns.size()==2&&separatedRuns[1].first-separatedRuns[0].second-1==6,
+        "six DIP spacing is visible between real canvas icons");
+}
 void CollapsedHeader(){
     auto collection=Collection();collection.mode=lume::organizer::Mode::Collapsed;
     collection.title=u8"收纳文件和常用快捷方式";
@@ -320,8 +404,12 @@ void CaptureVisuals(const std::filesystem::path& directory){
         auto selectedView=view;selectedView.selection={1,3,5};
         CaptureOne(directory,std::string("organizer_")+mode+"_"+std::to_string(dpi)+"dpi_selection",Paint(collection,selectedView,nullptr,dpi,icon));
         OrganizerMotion hoverMotion;
-        const auto hovered=layout.cells[list?2:5].bounds;
-        const OrganizerPoint hover{hovered.x+(list?21.f:41.f),hovered.y+(list?21.f:30.5f)};
+        const auto visible=std::find_if(layout.cells.begin(),layout.cells.end(),[&](const auto& cell){
+            return cell.bounds.y>=layout.viewport.y&&cell.bounds.y+cell.bounds.height<=layout.viewport.y+layout.viewport.height;
+        });
+        Check(visible!=layout.cells.end(),"capture layout includes a visible cell");
+        const auto hovered=visible->bounds;
+        const OrganizerPoint hover{hovered.x+(list?21.f:hovered.width/2),hovered.y+(list?21.f:30.5f)};
         hoverMotion.Update(collection,layout,hover,{},"",{},.016f,false);
         for(unsigned i=0;i<180&&hoverMotion.Active();++i)hoverMotion.Update(collection,layout,hover,{},"",{},1.f/120,false);
         CaptureOne(directory,std::string("organizer_")+mode+"_"+std::to_string(dpi)+"dpi_hover",Paint(collection,view,
@@ -345,7 +433,7 @@ void CaptureVisuals(const std::filesystem::path& directory){
         const OrganizerViewState edgeView;
         const auto edgeLayout=LayoutOrganizer(420,392,collection,edgeView);
         const auto first=edgeLayout.cells.front().bounds;
-        const OrganizerPoint firstCenter{first.x+(list?21.f:41.f),first.y+(list?21.f:30.5f)};
+        const OrganizerPoint firstCenter{first.x+(list?21.f:first.width/2),first.y+(list?21.f:30.5f)};
         OrganizerMotion edgeMotion;
         edgeMotion.Update(collection,edgeLayout,firstCenter,{},"",{},.016f,false);
         for(unsigned i=0;i<180&&edgeMotion.Active();++i)edgeMotion.Update(collection,edgeLayout,firstCenter,{},"",{},1.f/120,false);
@@ -516,7 +604,7 @@ void SpringsAndIdentity(){
 }
 void HoverAndReduced(){
     auto collection=Collection();const auto layout=LayoutOrganizer(420,392,collection);
-    const auto r=layout.cells[1].bounds;const OrganizerPoint center{r.x+41,r.y+30.5f};
+    const auto r=layout.cells[1].bounds;const OrganizerPoint center{r.x+r.width/2,r.y+30.5f};
     OrganizerMotion motion;motion.Update(collection,layout,{}, {},"",{},0,false);
     motion.Update(collection,layout,center,{},"",{},.016f,false);Settle(motion,collection,layout,center);
     const auto frame=motion.Update(collection,layout,center,{},"",{},0,false);
@@ -599,7 +687,7 @@ void HoverEdges(){
             const auto r=layout.cells[index].bounds;
             Check(r.x>=viewport.x&&r.y>=viewport.y&&r.x+r.width<=viewport.x+viewport.width&&
                 r.y+r.height<=viewport.y+viewport.height,"edge hover fixture has a fully visible original cell");
-            const OrganizerPoint center{r.x+(list?21.f:41.f),r.y+(list?21.f:30.5f)};
+            const OrganizerPoint center{r.x+(list?21.f:r.width/2),r.y+(list?21.f:30.5f)};
             OrganizerMotion motion;motion.Update(collection,layout,center,{},"",{},.016f,false);
             Settle(motion,collection,layout,center);
             const auto frame=motion.Update(collection,layout,center,{},"",{},0,false);
@@ -620,7 +708,7 @@ void HoverEdges(){
         OrganizerViewState partial;partial.scroll=17;
         const auto partialLayout=LayoutOrganizer(420,392,collection,partial);
         const auto r=partialLayout.cells.front().bounds;
-        const OrganizerPoint center{r.x+(list?21.f:41.f),r.y+(list?21.f:30.5f)};
+        const OrganizerPoint center{r.x+(list?21.f:r.width/2),r.y+(list?21.f:30.5f)};
         OrganizerMotion motion;motion.Update(collection,partialLayout,center,{},"",{},.016f,false);
         Settle(motion,collection,partialLayout,center);
         const auto frame=motion.Update(collection,partialLayout,center,{},"",{},0,false);
@@ -647,13 +735,18 @@ void Pixels(){
         auto frame=motion.Update(collection,layout,{}, {},"",{},0,false);
         const auto base=Paint(collection,view,nullptr,dpi,icon);
         Check(base.pixels==Paint(collection,view,&frame,dpi,icon).pixels,"neutral motion preserves existing canvas pixels");
-        const auto r=layout.cells[list?2:5].bounds;
-        const OrganizerPoint pointer{r.x+(list?21.f:41.f),r.y+(list?21.f:30.5f)};
+        const auto visible=std::find_if(layout.cells.begin(),layout.cells.end(),[&](const auto& cell){
+            return cell.bounds.y>=viewport.y&&cell.bounds.y+cell.bounds.height<=viewport.y+viewport.height;
+        });
+        Check(visible!=layout.cells.end(),"pixel layout includes a visible cell");
+        const auto r=visible->bounds;
+        const OrganizerPoint pointer{r.x+(list?21.f:r.width/2),r.y+(list?21.f:30.5f)};
         motion.Update(collection,layout,pointer,{},"",{},.016f,false);Settle(motion,collection,layout,pointer);
         frame=motion.Update(collection,layout,pointer,{},"",{},0,false);
         const auto magnified=Paint(collection,view,&frame,dpi,icon);
         Check(Difference(base,magnified,r,dpi)>50,"hover changes real grid/list icon pixels at every DPI");
-        const WidgetRect label=list?WidgetRect{r.x+45,r.y+10,r.width-76,22}:WidgetRect{r.x+5,r.y+58.5f,r.width-10,16};
+        const WidgetRect label=list?WidgetRect{r.x+45,r.y+10,r.width-76,22}:
+            WidgetRect{r.x+3,r.y+58.5f,r.width-6,16};
         Check(Difference(base,magnified,label,dpi)==0,"hover scaling and lift never move or collide with labels");
         CheckClip(magnified,base,viewport,dpi);
         view.selection={2,5};
@@ -680,11 +773,16 @@ void Pixels(){
         Check((tint&255)>((tint>>16)&255)&&((tint>>8)&255)>((tint>>16)&255),
             "external feedback uses a cool blue tint with actual colored canvas pixels");
         frame.count=1;Check(Paint(collection,view,&frame,dpi,icon).pixels!=external.pixels,"external drop renders its count badge");
-        frame={};const auto original=layout.cells[list?2:5].bounds;
+        frame={};
+        const auto visibleCell=std::find_if(layout.cells.begin(),layout.cells.end(),[&](const auto& cell){
+            return cell.bounds.y>=viewport.y&&cell.bounds.y+cell.bounds.height<=viewport.y+viewport.height;
+        });
+        Check(visibleCell!=layout.cells.end(),"overlap fixture includes a fully visible cell");
+        const auto original=visibleCell->bounds;
         frame.cells.push_back({0,original,1,0,true});
         frame.cells.push_back({1,original,1,0,false});
         const auto overlap=Paint(collection,view,&frame,dpi,icon);
-        const unsigned x=static_cast<unsigned>((original.x+(list?21.f:41.f))*dpi/96);
+        const unsigned x=static_cast<unsigned>((original.x+(list?21.f:original.width/2))*dpi/96);
         const unsigned y=static_cast<unsigned>((original.y+(list?21.f:30.5f))*dpi/96);
         Check(overlap.pixels[static_cast<std::size_t>(y)*overlap.width+x]==0xffff00ffu,"floating layer is last even when frame cells are not sorted");
         frame.cells={{0,original,1,0,false}};
@@ -707,7 +805,8 @@ int main(int argc,char** argv){
         CompositeOver(0xff12ab34u,0xff204060u)==0xff12ab34u,
         "BMP compositing respects premultiplied transparent, half-alpha and opaque BGRA pixels");
     LayoutAndSelection();
-    PointerAndDrag();SpringsAndIdentity();HoverAndReduced();ExternalArrival();HoverEdges();Pixels();TabStrip();WrappedNames();CollapsedHeader();AccentMarkers();
+    PointerAndDrag();SpringsAndIdentity();HoverAndReduced();ExternalArrival();HoverEdges();Pixels();TabStrip();WrappedNames();
+    IconSpacingAndNameVisibility();CollapsedHeader();AccentMarkers();
     Check(VerifyOrganizerViewport(),"existing viewport pixels and hit tests pass without motion");
     if(capture)CaptureVisuals(std::filesystem::u8path(argv[2]));
     CoUninitialize();std::cout<<"PASS organizer motion, direct drag, interruption, settle, identity and real canvas pixels\n";

@@ -154,11 +154,17 @@ test('organizer settings omit collected-item statistics while retaining controls
       const html=organizerPage(state);
       assert.equal(state.organizer.count,count,'native count data is still retained');
       assert.doesNotMatch(html,/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
-      assert.equal((html.match(/class="setting-row"/g)||[]).length,2,'remove the entire statistics row');
+      assert.equal((html.match(/class="setting-row"/g)||[]).length,5,'settings expose material, size, spacing, name visibility and collecting new icons');
       assert.ok(html.indexOf('id="organizer-material"')<html.indexOf('id="organizer-icon-scale"'));
-      assert.ok(html.indexOf('id="organizer-icon-scale"')<html.indexOf('data-action="organizer-reset"'));
+      assert.ok(html.indexOf('id="organizer-icon-scale"')<html.indexOf('id="organizer-icon-spacing"'));
+      assert.ok(html.indexOf('id="organizer-icon-spacing"')<html.indexOf('data-action="organizer-show-names"'));
+      assert.ok(html.indexOf('data-action="organizer-show-names"')<html.indexOf('data-action="organizer-reset"'));
+      const groupTitles=language==='zh-CN'?['材质','图标']:['Material','Icons'];
+      assert.ok(html.includes(`<h2>${groupTitles[0]}</h2>`));
+      assert.ok(html.includes(`<h2>${groupTitles[1]}</h2>`));
       assert.match(html,/data-settings-scope="organizer"/);
       assert.match(html,/id="organizer-icon-scale-number" type="number"/);
+      assert.match(html,/id="organizer-icon-spacing-number" type="number"/);
     }
   } finally {setLanguage('zh-CN');}
 });
@@ -180,6 +186,31 @@ test('organizer icon size is bounded, acknowledged and exposed as a slider',()=>
   }
   assert.equal(reduce(initialState(),{type:'host',message:message()}).organizer.iconScale,100);
   assert.doesNotMatch(organizerPage(initialState()),/收缩模式|展开模式/);
+});
+
+test('organizer spacing and name visibility are persisted settings with compatible defaults',()=>{
+  const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
+  assert.equal(initialState().organizer.iconSpacing,8);
+  assert.equal(initialState().organizer.showNames,true);
+  for(const spacing of [0,1,8,23,24]){
+    assert.equal(bridge.send('organizer','iconSpacing',spacing),true);
+    const host=message({iconSpacing:spacing,showNames:false});
+    assert.equal(validHostMessage(host),true);
+    const state=reduce(initialState(),{type:'host',message:host});
+    assert.equal(state.organizer.iconSpacing,spacing);
+    assert.equal(state.organizer.showNames,false);
+    const html=organizerPage(state);
+    assert.match(html,new RegExp(`id="organizer-icon-spacing"[^>]*min="0"[^>]*max="24"[^>]*value="${spacing}"`));
+    assert.match(html,/aria-checked="false"[^>]*data-action="organizer-show-names"/);
+  }
+  for(const spacing of [-1,25,8.5,'8',null]){
+    assert.equal(bridge.send('organizer','iconSpacing',spacing),false);
+    assert.equal(validHostMessage(message({iconSpacing:spacing})),false);
+  }
+  for(const showNames of [1,'true',null])assert.equal(validHostMessage(message({showNames})),false);
+  const legacy=reduce(initialState(),{type:'host',message:message()});
+  assert.equal(legacy.organizer.iconSpacing,8);
+  assert.equal(legacy.organizer.showNames,true);
 });
 
 test('organizer switch immediately shows the requested direction, then settles on host success or failure',()=>{

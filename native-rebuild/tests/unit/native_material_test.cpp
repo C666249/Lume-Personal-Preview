@@ -53,7 +53,10 @@ void ExpectShellSafeSurface(HWND owner,unsigned bottomInset=0){
  Expect(!(bounds.left<=monitor.rcMonitor.left&&bounds.top<=monitor.rcMonitor.top&&
           bounds.right>=monitor.rcMonitor.right&&bounds.bottom>=monitor.rcMonitor.bottom),
         "small material HWND never covers a complete physical monitor");
- Expect(bounds.right-bounds.left<=body.right-body.left+128&&bounds.bottom-bounds.top<=body.bottom-body.top+128,
+ // Liquid glass keeps room for its shadow on every side: at most 160 DIP
+ // (lume_studio_shape::kMaxShadowReach).
+ const int room=128+2*MulDiv(160,GetDpiForWindow(owner),96);
+ Expect(bounds.right-bounds.left<=body.right-body.left+room&&bounds.bottom-bounds.top<=body.bottom-body.top+room,
         "native canvas bounds follow the lens instead of spanning the virtual desktop");
 }
 void ContinuousMoveScenario(HWND owner, LumeMaterialHandle handle, LumeMaterialInspectFn inspect, const char* material) {

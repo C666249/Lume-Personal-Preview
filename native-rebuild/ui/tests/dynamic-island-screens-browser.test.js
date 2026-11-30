@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createBrowserHarness} from './component-settings-browser.mjs';
 import {validHostMessage} from '../bridge.js';
@@ -42,9 +43,10 @@ function installFixture({island,settings,language}) {
       } else if(typeof command==='string'&&/^v1\|dynamicIsland\|screen\|\d+$/.test(command)) {
         if(pending!==null)throw new Error('Duplicate display policy request while saving');
         pending={key:'screen',value:Number(command.split('|')[3])};
-      } else if(typeof command==='string'&&/^v1\|dynamicIsland\|hover\|(true|false)$/.test(command)) {
-        if(pending!==null)throw new Error('Duplicate expansion mode request while saving');
-        pending={key:'hover',value:command.split('|')[3]==='true'};
+      } else if(typeof command==='string'&&/^v1\|dynamicIsland\|(hover|autoPopupEnabled)\|(true|false)$/.test(command)) {
+        if(pending!==null)throw new Error('Duplicate island setting request while saving');
+        const [, , key, value]=command.split('|');
+        pending={key,value:value==='true'};
       } else if(typeof command==='string'&&/^v1\|dynamicIsland\|(hoverDelayMs|animationSpeed|bounce)\|[^|]+$/.test(command)) {
         if(pending!==null)throw new Error('Duplicate animation request while saving');
         const [, , key, value]=command.split('|');
@@ -79,6 +81,31 @@ test('real settings entry: display, expansion and animation settings follow nati
           const options=page.locator('[data-island-screen-options]');
           await options.waitFor();
           await page.evaluate(()=>document.fonts.ready);
+          await page.locator('[data-island-style-widget="clock"]').click();
+          await page.waitForFunction(()=>[...document.querySelectorAll('[data-island-style-card] img')].every(image=>image.complete&&image.naturalWidth>0));
+          for(const viewport of [{width:1712,height:960},{width:1536,height:864},{width:1280,height:720},{width:960,height:540},{width:680,height:864}]) {
+            await page.setViewportSize(viewport);
+            await page.evaluate(()=>new Promise(requestAnimationFrame));
+            const columns=await page.evaluate(()=>{
+              const box=selector=>{
+                const element=document.querySelector(selector),r=element.getBoundingClientRect();
+                return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,overflow:element.scrollWidth-element.clientWidth};
+              };
+              return {nav:box('.settings-side-nav'),main:box('.island-home__main'),settings:box('.island-appearance')};
+            });
+            assert.ok(Object.values(columns).every(column=>column.overflow<=1),'each column fits without horizontal scrolling');
+            if(viewport.width>=960) {
+              assert.ok(columns.nav.right<columns.main.x&&columns.main.right<columns.settings.x,'navigation, components and settings follow the reference column order');
+              if(viewport.width>=1280) {
+                const total=columns.nav.width+columns.main.width+columns.settings.width;
+                for(const [name,share] of [['nav',.16],['main',.64],['settings',.20]])
+                  assert.ok(Math.abs(columns[name].width/total-share)<.025,`${name} keeps its reference proportion`);
+              }
+            } else assert.ok(columns.settings.y>columns.main.y,'small surfaces stack the inspector instead of squeezing three columns');
+            report.layouts.push({viewport,columns});
+            await page.screenshot({path:path.join(harness.output,`${viewport.width}-${language}-three-columns.png`)});
+          }
+          await page.setViewportSize({width,height:864});
           for(const tab of ['todo','notifications'])assert.equal(await page.locator(`[data-tab="${tab}"]`).count(),1,'implemented sidebar pages are visible');
           for(const tab of ['music','quick-launch','clock'])assert.equal(await page.locator(`[data-tab="${tab}"]`).count(),0,'unfinished sidebar pages remain hidden');
           await page.locator('[data-tab="home"]').click();
@@ -92,7 +119,7 @@ test('real settings entry: display, expansion and animation settings follow nati
             const right=document.querySelector('.island-home__main');
             const rect=element=>{const {top,bottom}=element.getBoundingClientRect();return {top,bottom};};
             return {left:{height:left.clientHeight,content:left.scrollHeight},right:{height:right.clientHeight,content:right.scrollHeight},
-              title:rect(document.querySelector('.settings-component-title')),
+              title:rect(document.querySelector('.settings-side-nav__title')),
               styles:rect(document.querySelector('[data-island-styles]'))};
           });
           assert.ok(scrollLayout.left.content>scrollLayout.left.height,'settings have their own overflowing scroll area');
@@ -104,7 +131,7 @@ test('real settings entry: display, expansion and animation settings follow nati
           await page.waitForFunction(()=>document.querySelector('.island-appearance__scroll').scrollTop>0);
           const afterLeft=await page.evaluate(()=>({left:document.querySelector('.island-appearance__scroll').scrollTop,
             right:document.querySelector('.island-home__main').scrollTop,
-            title:document.querySelector('.settings-component-title').getBoundingClientRect().top,
+            title:document.querySelector('.settings-side-nav__title').getBoundingClientRect().top,
             styles:document.querySelector('[data-island-styles]').getBoundingClientRect().top}));
           assert.ok(afterLeft.left>0);assert.equal(afterLeft.right,0,'left wheel input does not move the component list');
           assert.ok(Math.abs(afterLeft.title-scrollLayout.title.top)<1,'the island title stays fixed while settings scroll');
@@ -115,7 +142,7 @@ test('real settings entry: display, expansion and animation settings follow nati
           await page.waitForFunction(()=>document.querySelector('.island-home__main').scrollTop>0);
           const afterRight=await page.evaluate(()=>({left:document.querySelector('.island-appearance__scroll').scrollTop,
             right:document.querySelector('.island-home__main').scrollTop,
-            title:document.querySelector('.settings-component-title').getBoundingClientRect().top,
+            title:document.querySelector('.settings-side-nav__title').getBoundingClientRect().top,
             styles:document.querySelector('[data-island-styles]').getBoundingClientRect().top}));
           assert.equal(afterRight.left,afterLeft.left,'right wheel input leaves the settings position unchanged');
           assert.ok(afterRight.right>0,'the restored component gallery scrolls');
@@ -292,6 +319,57 @@ test('real settings entry: display, expansion and animation settings follow nati
         } finally {await page.close();}
       });
     }
-  } finally {await harness.close();}
+  } finally {
+    try {await writeFile(path.join(harness.output,'layout-report.json'),JSON.stringify(harness.report,null,2)+'\n');}
+    finally {await harness.close();}
+  }
   t.diagnostic(`Screenshots and layout evidence: ${harness.output}`);
+});
+
+test('real settings entry: playback popup waits for native confirmation and preserves focus',{
+  skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:30000,
+},async t=>{
+  const output=fileURLToPath(new URL('../../../build-artifacts/island-auto-popup/browser',import.meta.url));
+  const harness=await createBrowserHarness(output);
+  try {
+    for(const [width,language] of [[680,'zh-CN'],[1536,'en']])await t.test(`${width}px ${language}`,async()=>{
+      const page=await harness.browser.newPage({viewport:{width,height:864},reducedMotion:'reduce'});
+      try {
+        // Older hosts omit the preference, and the switch also works with the island disabled.
+        await page.addInitScript(installFixture,{island:{...island,enabled:false,running:false},settings,language});
+        await page.goto(harness.origin);
+        await page.locator('[data-island-screen-options]').waitFor();
+        await page.locator('[data-tab="settings"]').click();
+        const popup=page.getByRole('switch',{name:language==='zh-CN'?'播放弹出':'Pop up on playback',exact:true});
+        const commands=()=>page.evaluate(()=>window.islandScreensFixture.commands.filter(
+          command=>typeof command==='string'&&command.startsWith('v1|dynamicIsland|autoPopupEnabled|')));
+        assert.equal(await popup.getAttribute('aria-checked'),'true');
+        assert.match(await page.locator(`#${await popup.getAttribute('aria-describedby')}`).textContent(),language==='zh-CN'?/复制内容/:/copy something/);
+        await popup.click();
+        assert.equal(await popup.getAttribute('aria-disabled'),'true');
+        assert.equal(await popup.getAttribute('aria-checked'),'true');
+        assert.ok(await popup.evaluate(button=>button===document.activeElement));
+        await popup.press('Space');
+        assert.deepEqual(await commands(),['v1|dynamicIsland|autoPopupEnabled|false']);
+        await page.evaluate(()=>window.islandScreensFixture.reply(true));
+        assert.equal(await popup.getAttribute('aria-checked'),'true');
+        assert.ok(await popup.isEnabled());
+        await popup.click();
+        await page.evaluate(()=>window.islandScreensFixture.reply());
+        assert.equal(await popup.getAttribute('aria-checked'),'false');
+        await page.locator('[data-tab="home"]').click();
+        await page.locator('[data-tab="settings"]').click();
+        assert.equal(await popup.getAttribute('aria-checked'),'false');
+        await popup.click();
+        await page.evaluate(()=>window.islandScreensFixture.reply());
+        assert.equal(await popup.getAttribute('aria-checked'),'true');
+        assert.deepEqual(await commands(),[false,false,true].map(value=>`v1|dynamicIsland|autoPopupEnabled|${value}`));
+        assert.ok(await popup.evaluate(button=>{
+          const card=button.closest('.island-settings__card');
+          return card.scrollWidth<=card.clientWidth+1;
+        }));
+        await page.locator('.island-settings').screenshot({path:path.join(harness.output,`${width}-${language}-settings.png`)});
+      } finally {await page.close();}
+    });
+  } finally {await harness.close();}
 });

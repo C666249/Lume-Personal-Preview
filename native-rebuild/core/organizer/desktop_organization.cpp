@@ -59,11 +59,12 @@ bool RestoreDesktopCollections(State& state){
     state.applicationsRetired=state.filesRetired=false;
     return EnsureDesktopCollections(state)||retired;
 }
-DesktopSync SyncDesktop(State& state,const DesktopSnapshot& source,const TextKey& key){
+DesktopSync SyncDesktop(State& state,const DesktopSnapshot& source,const TextKey& key,const std::string& newCollectionId){
     DesktopSync result;if(!source.complete||!key)return result;
     auto next=state;result.changed=EnsureDesktopCollections(next);
     auto* applications=Role(next,DesktopRole::Applications);auto* files=Role(next,DesktopRole::Files);
-    if(!applications&&!files){
+    auto& fresh=next.newEntries;
+    if(!applications&&!files&&!fresh.enabled){
         // Both desktop tabs were deleted by the user: nothing is collected.
         if(result.changed&&Valid(next,key))state=std::move(next);else result.changed=false;
         return result;
@@ -94,6 +95,34 @@ DesktopSync SyncDesktop(State& state,const DesktopSnapshot& source,const TextKey
         collection->dismissed=std::move(keep);
     }
     for(const auto& identity:dismissed)live.erase(identity);
+    // New entries (State::newEntries). The first scan with the switch on is
+    // the starting point; later ones put what is new into its own collection.
+    const bool collecting=fresh.enabled&&fresh.seeded;
+    if(fresh.enabled){
+        // An ignored entry that left the desktop, or was put into a collection
+        // by the user, is no longer remembered.
+        std::vector<std::string> keep;
+        for(auto& path:fresh.ignored){
+            const auto identity=key(path);
+            if(!live.count(identity)||present.count(identity)){result.changed=true;continue;}
+            live.erase(identity);keep.push_back(std::move(path));
+        }
+        fresh.ignored=std::move(keep);
+    }else if(fresh.seeded||!fresh.ignored.empty()){
+        fresh.seeded=false;fresh.ignored.clear();result.changed=true;
+    }
+    Collection* inbox=nullptr;
+    if(fresh.enabled&&!fresh.collection.empty()){
+        inbox=Find(next,fresh.collection);
+        if(inbox&&inbox->desktopRole!=DesktopRole::None)inbox=nullptr;
+        if(inbox){
+            // An automatic reference whose desktop entry is gone goes with it.
+            const auto before=inbox->items.size();
+            inbox->items.erase(std::remove_if(inbox->items.begin(),inbox->items.end(),[&](const Item& item){
+                return item.desktop&&!live.count(key(item.path));}),inbox->items.end());
+            if(inbox->items.size()!=before)result.changed=true;
+        }
+    }
     // Entries already shown in a custom collection stay there only.
     std::set<std::string> custom;
     for(const auto& collection:next.collections)if(collection.desktopRole==DesktopRole::None)
@@ -122,8 +151,37 @@ DesktopSync SyncDesktop(State& state,const DesktopSnapshot& source,const TextKey
         }
         collection->items=std::move(keep);
     }
-    for(const auto& [identity,entry]:live)if(!retained.count(identity)&&!custom.count(identity)&&movingKeys.insert(identity).second)
-        moving.push_back(*entry);
+    std::vector<DesktopEntry> arrived;
+    for(const auto& [identity,entry]:live)if(!retained.count(identity)&&!custom.count(identity)&&movingKeys.insert(identity).second){
+        if(collecting)arrived.push_back(*entry);
+        else if(fresh.enabled&&!(entry->application?applications:files)){
+            // Starting point, and its desktop tab was deleted: it stays out.
+            fresh.ignored.push_back(entry->item.path);result.changed=true;
+        }
+        else moving.push_back(*entry);
+    }
+    if(fresh.enabled&&!fresh.seeded){fresh.seeded=true;result.changed=true;}
+    if(!arrived.empty()){
+        if(!inbox){
+            if(next.collections.size()>=MaxCollections||!ValidId(newCollectionId)||Find(next,newCollectionId))result.limited=true;
+            else{
+                Collection collection;collection.id=newCollectionId;collection.title=NewEntriesTitle;
+                next.collections.push_back(std::move(collection));
+                // The vector may have moved.
+                applications=Role(next,DesktopRole::Applications);files=Role(next,DesktopRole::Files);
+                inbox=&next.collections.back();next.newEntries.collection=newCollectionId;
+            }
+        }
+        if(inbox){
+            // A collection the user closed opens again for what is new.
+            inbox->enabled=true;
+            if(!inbox->parent.empty())if(auto* host=Find(next,inbox->parent);host&&host->id!=DefaultCollectionId)host->enabled=true;
+        }
+        if(inbox)for(auto& entry:arrived){
+            entry.item.desktop=true;entry.item.name=DisplayName(entry.item.path,entry.item.kind);
+            inbox->items.push_back(std::move(entry.item));result.changed=true;
+        }
+    }
     for(auto& entry:moving){
         auto* target=entry.application?applications:files;const auto identity=key(entry.item.path);
         if(!target)continue;  // That desktop tab was deleted by the user.

@@ -1,4 +1,5 @@
 #include "platform/windows/dock/dock_window.h"
+#include "platform/windows/widget_ui/widget_corner.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/dock/dock_spring.h"
 #include "platform/windows/dock/dock_reflection.h"
@@ -628,6 +629,10 @@ struct DockWindow::Impl {
         Anchor();
         return moving;
     }
+    // The radius chosen on the settings page (圆角), or the bar's own.
+    float BarCornerRadius() const {
+        return std::min(widget_corner::Resolve(glass_scope::Dock, static_cast<float>(CornerRadius)), BarHeight / 2.f);
+    }
     bool Paint() {
         if (!icons || !visible || !iconCanvas) return false;
         if (look.reflection) {
@@ -640,7 +645,7 @@ struct DockWindow::Impl {
         // A near-transparent body over the bar keeps it hit-testable; the
         // headroom stays fully transparent and passes clicks through.
         const auto body = Physical({barLeft, Headroom, barWidth, BarHeight});
-        iconCanvas->Rounded(body, CornerRadius, 0xffffff, 1.f / 255);
+        iconCanvas->Rounded(body, BarCornerRadius(), 0xffffff, 1.f / 255);
         const auto barRect = ScreenRect(body);
         const POINT barOrigin{barRect.left, barRect.top};
         const SIZE barSize{std::lround(Px(body.width)), std::lround(Px(body.height))};
@@ -665,12 +670,13 @@ struct DockWindow::Impl {
         p.size = sizeof(p);
         p.owner = bar;
         p.frosted = frosted;
-        // Profile 3 selects Dock optics in the liquid shader and the cool tint
-        // in the frosted shader.
+        p.studioScope = lume::platform::windows::glass_scope::Dock;
+        // Profile 3 selects the cool tint in the frosted shader; liquid glass
+        // ignores the profile.
         p.opticalProfile = 3;
         p.lightForeground = 1;
         // The material measures in the monitor's DIPs, not the zoomed ones.
-        p.cornerRadius = CornerRadius * look.iconScale / 100.f;
+        p.cornerRadius = BarCornerRadius() * look.iconScale / 100.f;
         p.reducedMotion = reducedMotion;
         // While an icon is dragged (a Dock reorder, or a launchpad item
         // hovering for a drop) the pointer sits on the bar, and a moving
@@ -1410,6 +1416,10 @@ struct DockWindow::Impl {
             desktop_level::Changing(l);
         if (message == WM_ERASEBKGND) return 1;
         if (message == WM_PAINT) { PAINTSTRUCT paint{}; BeginPaint(hwnd, &paint); EndPaint(hwnd, &paint); return 0; }
+        if (message == widget_corner::Message()) {
+            if (hwnd == self->icons && self->visible) self->Paint();
+            return 0;
+        }
         if (message == desktop_level::Message()) {
             if (self->visible) self->RestackVisible();
             return 0;

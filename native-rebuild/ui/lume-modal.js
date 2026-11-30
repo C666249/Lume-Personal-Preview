@@ -1,4 +1,5 @@
 import {LUME_LOGO} from "./account.js";
+import {localizeChinese} from './localization.js';
 
 const copy = {
   "zh-CN": {
@@ -44,6 +45,9 @@ const copy = {
     close: "Close",
   },
 };
+copy['zh-TW']=Object.fromEntries(Object.entries(copy['zh-CN']).map(([key,value])=>[
+  key,typeof value==='string'?localizeChinese(value,'zh-TW'):value,
+]));
 
 function text(value) {
   return typeof value === "string" ? value : "";

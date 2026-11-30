@@ -74,7 +74,7 @@ int main(){try{
     Check(std::abs(l.agenda.x-570.03125f)<.02f&&std::abs(l.agenda.width-220.96875f)<.02f,"original agenda columns");
     auto a=CalculateAgendaLayout(l,820);Check(a.list.y==121&&a.list.height==358,"agenda lists schedules without a date heading");
     l=CalculateCalendarLayout(calendar::Theme::Spacious,320,320,0,true);a=CalculateAgendaLayout(l,320);
-    Check(l.agenda.x==197&&a.list.y==91&&a.list.height==216,"compact agenda retains scroll area");
+    Check(l.agenda.x==197&&a.list.y==82&&a.list.height==227,"compact agenda retains scroll area");
     CalendarTodoView view;todo::RepositorySnapshot s;
     for(int i=0;i<4;++i){todo::TaskView t;t.id=std::to_string(i);t.day=calendar::Date{2026,9,25};t.completed=i==0;s.tasks.push_back(t);}
     s.tasks[2].deletedAt=0;view.Update(s);const auto& day=view.ForDay({2026,9,25});

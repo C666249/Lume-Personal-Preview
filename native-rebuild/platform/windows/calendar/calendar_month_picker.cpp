@@ -11,7 +11,7 @@ bool CalendarMonthPicker::Open(HINSTANCE instance,HWND owner,CalendarRect screen
     Close(); owner_=owner; preferences_=p; dpi_=dpi; width_=screen.width; height_=screen.height;
     select_=std::move(select); closed_=std::move(closed);
     view_={selected.year,selected.month,selected.month+2,false,{},selected,today,0,false};
-    view_.materialReady=materialReady;
+    view_.materialReady=materialReady;view_.opaque=opaque_;
     renderer_=std::make_unique<CalendarRenderer>();
     if(!renderer_->Initialize()) {renderer_.reset();return false;}
     WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.hInstance=instance;wc.lpfnWndProc=WindowProc;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=kClass;

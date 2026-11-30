@@ -21,6 +21,14 @@ int main(){
     Expect(p.city=="auto"&&!p.window.enabled&&p.window.width==320&&p.window.height==152,"original defaults");
     p.city="shanghai";p.window.enabled=true;p.window.x=-800;p.window.placed=true;
     Expect(weather::EncodePreferences(p,text)&&weather::DecodePreferences(text,read)&&read.city=="shanghai"&&read.window.x==-800,"atomic city and geometry roundtrip");
+    p.style=3;Expect(weather::EncodePreferences(p,text)&&weather::DecodePreferences(text,read)&&read.style==3,"style roundtrip");
+    {
+        weather::Preferences old;std::string window;const auto at=text.find(",\"style\":3");
+        Expect(at!=std::string::npos,"style is written");window=text;window.erase(at,10);
+        Expect(weather::DecodePreferences(window,old)&&old.style==1&&old.city=="shanghai","files without a style still load");
+        window=text;window.replace(at,10,",\"style\":9");Expect(!weather::DecodePreferences(window,old),"unknown style rejected");
+        p.style=5;Expect(!weather::EncodePreferences(p,window),"unknown style never written");p.style=3;
+    }
     const auto original=text;text.insert(1,"\"city\":\"auto\",");
     Expect(!weather::DecodePreferences(text,read)&&read.city=="shanghai","duplicate city rejected without mutating destination");
     text=original;text.insert(text.find("\"enabled\""),"\"enabled\":false,");

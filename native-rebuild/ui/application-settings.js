@@ -1,20 +1,20 @@
-import {arrow} from './dom.js';
-import {syncSettingsControlBusy} from './settings-frame.js';
+import {titlebarBackIcon} from './dom.js';
+import {syncSettingsControlBusy,syncSettingsPending} from './settings-frame.js';
 import {mountAccount,LUME_LOGO,REFRESH_ICON} from './account.js';
 import {validApplicationSettingsState} from './settings-account-protocol.js';
 import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
 import {settingsRange} from './settings-range.js';
 import {mountInterfaceScaleControl} from './interface-scale-control.js';
+import {localizeChinese} from './localization.js';
 
 export {validApplicationSettingsState as isApplicationSettingsSnapshot};
 
-const sections=['general','user','autostart',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
+const sections=['general','user',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about'];
 const text={
   'zh-CN':{
     settings:'设置',categories:'设置分类',back:'返回',general:'通用',user:'用户设置',autostart:'开机启动',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'用户协议',
     supportDescription:'遇到组件不显示、材质失效、任务栏异常、壁纸卡顿或程序崩溃时，生成一份诊断报告发给我们，我们可以据此直接定位原因。',
     supportPrivacy:'报告包含系统与显卡信息、各组件状态、运行日志和崩溃记录，不包含账号密码、登录凭据和位置信息。报告只保存在你的桌面，由你决定发给谁。',
-    supportNote:'发生了什么（可选）',supportNotePlaceholder:'例如：开机后任务栏透明失效，重新打开 Lume 后恢复',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
     supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，可直接粘贴到评论区或聊天里。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
@@ -54,7 +54,6 @@ const text={
     settings:'Settings',categories:'Settings categories',back:'Back',general:'General',user:'User settings',autostart:'Startup',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'User agreement',
     supportDescription:'If a component does not show, materials stop working, the taskbar misbehaves, the wallpaper stutters or Lume crashes, create a diagnostic report and send it to us so the cause can be found directly.',
     supportPrivacy:'The report contains system and graphics information, component states, runtime logs and crash records. It never includes passwords, sign-in credentials or your location. It is saved on your desktop and you decide who receives it.',
-    supportNote:'What happened (optional)',supportNotePlaceholder:'For example: after startup the transparent taskbar stopped working until Lume was reopened',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
     supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Paste it into a comment or chat.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
@@ -95,6 +94,9 @@ const text={
     diagnosticClearFailed:'Native records could not be cleared. Try again later.',diagnosticClearConfirm:'Clear the issue note and runtime events?',
   },
 };
+text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
+  key,typeof value==='string'?localizeChinese(value,'zh-TW'):value,
+]));
 const errorKeys={
   save:'save',storage:'save',language:'save','balanced-mode':'save','preferences-save':'save',
   'preferences-read':'readError','preferences-load':'readError','preferences-invalid':'readError','preferences-version':'readError','not-restored':'readError',
@@ -136,41 +138,31 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   diagnostics=null,getDiagnosticsContext=()=>({})}={}) {
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
-  root.innerHTML=`<nav class="application-settings__nav"><div class="application-settings__title-row">
-    <button type="button" class="NavigationBackButton" data-settings-back>${arrow}</button><h1 data-settings-text="settings"></h1></div>
-    ${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span data-settings-text="${section}"></span></button>`).join('')}</nav>
-    <section class="application-settings__content"><h2 data-settings-heading></h2><div class="application-settings__divider"></div>
+  root.innerHTML=`<button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button><aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
+    <h1 class="settings-side-nav__title" data-settings-text="settings"></h1></div>
+    <nav class="settings-side-nav__links">${sections.map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
+    <section class="application-settings__content"><h2 data-settings-heading></h2>
     <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
     <div class="application-settings__fields"><label class="application-settings__field"><span class="application-settings__label" data-settings-text="language"></span>
-    <span class="application-settings__description" data-settings-text="languageDescription"></span>
-    <select data-setting="language"><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
+    <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
+    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
+    <input type="checkbox" role="switch" data-setting="autostart"></label></div>
     <div class="application-settings__field" data-interface-scale-control>
     <div class="application-settings__label" data-settings-text="interfaceScale"></div>
-    <p class="application-settings__description" data-settings-text="interfaceScaleDescription"></p>
     ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div>
-    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="balancedMode"></div>
-    <p class="application-settings__description" data-settings-text="balancedDescription"></p><label class="application-settings__switch-row">
-    <input type="checkbox" role="switch" data-setting="balancedMode"><span data-settings-text="balancedMode"></span></label></div>
+    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="balancedMode"></span>
+    <input type="checkbox" role="switch" data-setting="balancedMode"></label></div>
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dataFolder"></div>
-    <p class="application-settings__description" data-settings-text="dataFolderDescription"></p>
     <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="data">—</code>
     <button type="button" class="application-settings__path-button" data-settings-action="chooseDataDirectory" data-settings-text="changeFolder"></button></div></div>
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="wallpaperFolder"></div>
-    <p class="application-settings__description" data-settings-text="wallpaperFolderDescription"></p>
     <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="wallpaper">—</code>
     <button type="button" class="application-settings__path-button" data-settings-action="chooseWallpaperDirectory" data-settings-text="changeFolder"></button></div></div></div></div>
     <div class="application-settings__panel" data-settings-panel="user" hidden><div data-account-host></div></div>
-    <div class="application-settings__panel" data-settings-panel="autostart" hidden><div class="application-settings__field">
-    <div class="application-settings__label" data-settings-text="autostartLabel"></div>
-    <p class="application-settings__description" data-settings-text="autostartDescription"></p><label class="application-settings__switch-row">
-    <input type="checkbox" role="switch" data-setting="autostart"><span data-settings-text="autostartLabel"></span></label></div></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="support" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="support"></div>
     <p class="application-settings__description" data-settings-text="supportDescription"></p>
     <p class="application-settings__privacy" data-settings-text="supportPrivacy"></p></div>
-    <div class="application-settings__diagnostics-fields">
-    <label class="application-settings__field"><span class="application-settings__label" data-settings-text="supportNote"></span>
-    <textarea data-support-note data-settings-placeholder="supportNotePlaceholder" rows="4" maxlength="1000"></textarea></label></div>
     <div class="application-settings__diagnostics-actions">
     <button type="button" data-support-action="create"><span class="application-settings__glyph" aria-hidden="true">&#xE896;</span><span data-settings-text="supportCreate"></span></button>
     <button type="button" data-support-action="copy"><span class="application-settings__glyph" aria-hidden="true">&#xE8C8;</span><span data-settings-text="supportCopy"></span></button>
@@ -199,7 +191,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
-    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.4</div>
+    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.5</div>
     <div class="application-settings__update-actions">${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
     <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
@@ -209,7 +201,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
   let state={revision:-1,language:'zh-CN',balancedMode:true,autostart:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
   let confirmed={language:'zh-CN',balancedMode:true,autostart:true,interfaceScale:75};
-  let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,displayLanguage='zh-CN',pendingDiagnosticClear=null;
+  let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,
+    displayLanguage='zh-CN',pendingDiagnosticClear=null;
   const scroll=new Map();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。
   const captureScroll=()=>{
@@ -225,7 +218,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   });
   function sync() {
     if(disposed) return;
-    const language=effective('language'),t=text[language];
+    syncSettingsPending(root,state.revision>=0&&(state.busy||!!pending));
+    const language=effective('language'),t=text[language]||text['zh-CN'];
     root.lang=language;root.dataset.settingsSection=section;
     root.querySelector('nav').setAttribute('aria-label',t.categories);
     root.querySelectorAll('[data-settings-text]').forEach(e=>{e.textContent=t[e.dataset.settingsText];});
@@ -234,6 +228,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     $('[data-settings-back]').title=t.back;$('[data-settings-back]').setAttribute('aria-label',t.back);
     root.querySelectorAll('button[data-settings-section]').forEach(button=>{
       const selected=button.dataset.settingsSection===section;
+      button.setAttribute('aria-label',t[button.dataset.settingsSection]);
+      button.title=t[button.dataset.settingsSection];
       button.classList.toggle('active',selected);
       if(selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
     });
@@ -244,7 +240,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     $('[data-settings-path="wallpaper"]').textContent=state.wallpaperDirectory || '—';
     syncSettingsControlBusy($('[data-settings-action="chooseWallpaperDirectory"]'),busy);
     for(const key of ['language','balancedMode','autostart']) {
-      const control=$(`[data-setting="${key}"]`);
+      const control=root.querySelector('[data-setting="'+key+'"]');
       if(key==='language')control.value=effective(key);
       else {control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
       syncSettingsControlBusy(control,busy);
@@ -319,7 +315,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   }
   let supportBusy=false,supportStatus='',supportChecks=null;
   function syncSupport() {
-    const t=text[effective('language')];
+    const t=text[effective('language')]||text['zh-CN'];
     const status=$('[data-support-status]');
     if(status){status.textContent=supportStatus;status.hidden=!supportStatus;}
     for(const action of ['create','copy']) {
@@ -404,8 +400,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(message.revision<=state.revision)return true;
     state={...message,update:{...message.update}};
     // settled 快照始终携带 native 已确认值；回滚失败也必须显示实际值，不能捏造恢复成功。
-    if(!message.busy)confirmed={language:message.language,balancedMode:message.balancedMode,autostart:message.autostart,
-      interfaceScale:message.interfaceScale??75};
+    if(!message.busy)confirmed={language:message.language,balancedMode:message.balancedMode,
+      autostart:message.autostart,interfaceScale:message.interfaceScale??75};
     if(pending && !message.busy && message.revision>pending.revision)pending=null;
     localError='';sync();
     return true;
@@ -426,9 +422,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(button.dataset.supportAction) {
       event.preventDefault();
       if((button.dataset.supportAction==='create'||button.dataset.supportAction==='copy')&&supportBusy)return;
-      const note=$('[data-support-note]')?.value?.slice(0,1000) || '';
       let sent=false;
-      try {sent=bridge?.diagnosticReport?.(button.dataset.supportAction,note)===true;} catch { /* 宿主不可用时提示即可。 */ }
+      try {sent=bridge?.diagnosticReport?.(button.dataset.supportAction,'')===true;} catch { /* 宿主不可用时提示即可。 */ }
       const t=text[effective('language')];
       if(!sent) supportStatus=t.supportUnavailable;
       else if(button.dataset.supportAction==='create') {supportBusy=true;supportStatus=t.supportWorking;}
@@ -506,7 +501,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(!['language','balancedMode','autostart'].includes(key))return;
     if(event.target.getAttribute('aria-disabled')==='true') {sync();return;}
     const value=key==='language'?event.target.value:event.target.checked;
-    if(key==='language' && !['zh-CN','en'].includes(value)) {sync();return;}
+    if(key==='language' && !['zh-CN','zh-TW','en'].includes(value)) {sync();return;}
     request(key,{value});
   };
   const onInput=event=>{

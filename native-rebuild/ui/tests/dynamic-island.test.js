@@ -47,6 +47,29 @@ test('native acknowledgement settles requests while preserving confirmed prefere
   assert.equal(state.dynamicIslandStatus,'error');assert.equal(state.dynamicIsland.enabled,true);
   assert.equal(reduce(state,{type:'unavailable',scope:'all'}).dynamicIslandStatus,'unavailable');
 });
+test('playback popup preference defaults on and requires a boolean native command and confirmation',()=>{
+  const sent=[];
+  const bridge=createBridge({postMessage:message=>sent.push(message)});
+  for(const value of [true,false]){
+    assert.ok(bridge.send('dynamicIsland','autoPopupEnabled',value));
+    assert.ok(validHostMessage(snapshot({autoPopupEnabled:value})));
+  }
+  for(const value of ['false',0,null]){
+    assert.equal(bridge.send('dynamicIsland','autoPopupEnabled',value),false);
+    assert.equal(validHostMessage(snapshot({autoPopupEnabled:value})),false);
+  }
+  assert.deepEqual(sent,['v1|dynamicIsland|autoPopupEnabled|true','v1|dynamicIsland|autoPopupEnabled|false']);
+  let state=reduce(initialState(),{type:'host',message:snapshot()});
+  assert.equal(state.dynamicIsland.autoPopupEnabled,true);
+  state=reduce(state,{type:'request',scope:'dynamicIsland',key:'autoPopupEnabled',value:false});
+  assert.equal(state.dynamicIsland.autoPopupEnabled,true);
+  state=reduce(state,{type:'host',message:snapshot({autoPopupEnabled:true,result:'applied',error:'save'})});
+  assert.equal(state.dynamicIslandStatus,'error');
+  assert.equal(state.dynamicIsland.autoPopupEnabled,true);
+  state=reduce(state,{type:'host',message:snapshot({autoPopupEnabled:false,result:'applied',saved:true,loadStatus:'loaded'})});
+  assert.equal(state.dynamicIsland.autoPopupEnabled,false);
+  assert.equal(state.dynamicIslandStatus,'saved');
+});
 test('island shows expanded widgets and style choices without a live or compact preview',()=>{
   const state={...initialState(),dynamicIslandStatus:'idle'};
   for(const language of ['zh-CN','en']){

@@ -13,6 +13,13 @@ int main() {
         LR"({"version":1,"scope":"app-settings","action":"language","value":"en"})");
     Check(language && language->action == ApplicationSettingsAction::Language && language->language == "en",
           "language command reaches the typed backend");
+    const auto traditional = ParseApplicationSettingsPageJson(
+        LR"({"version":1,"scope":"app-settings","action":"language","value":"zh-TW"})");
+    Check(traditional && traditional->language == "zh-TW", "traditional Chinese language is accepted by the typed backend");
+    const auto theme = ParseApplicationSettingsPageJson(
+        LR"({"version":1,"scope":"app-settings","action":"uiTheme","value":"light-blue"})");
+    Check(theme && theme->action == ApplicationSettingsAction::UiTheme && theme->uiTheme == "light-blue",
+          "theme selection reaches the typed backend");
     const auto balanced = ParseApplicationSettingsPageJson(
         LR"({"version":1,"scope":"app-settings","action":"balancedMode","value":false})");
     Check(balanced && !balanced->flag, "false is not treated as a missing value");
@@ -34,6 +41,7 @@ int main() {
         LR"({"version":1,"scope":"app-settings","action":"autostart","value":true})").has_value(), "autostart is boolean");
     for (const auto* input : {
         LR"({"version":1,"scope":"app-settings","action":"language","value":"fr"})",
+        LR"({"version":1,"scope":"app-settings","action":"uiTheme","value":"bright-red"})",
         LR"({"version":1,"scope":"app-settings","action":"language","value":true})",
         LR"({"version":1,"scope":"app-settings","action":"balancedMode","value":"false"})",
         LR"({"version":1,"scope":"app-settings","action":"autostart","value":1})",

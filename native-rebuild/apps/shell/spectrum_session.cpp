@@ -1,5 +1,6 @@
 #include "apps/shell/spectrum_session.h"
 #include "apps/shell/widget_session_common.h"
+#include "apps/shell/picker_graphics.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/spectrum/spectrum_capture.h"
 #include "platform/windows/spectrum/spectrum_view.h"
@@ -49,7 +50,7 @@ struct SpectrumSession::Impl{
             // The size submenu lists 50..300% in steps of ten.
             const int percent=(spectrum::ScalePercent(bounds)+5)/10*10;
             const auto result=LumeWidgetMenu::ShowSpectrum(owner,point,static_cast<int>(prefs.style),percent,prefs.window.locked,
-                                                           bounds.x,bounds.y);
+                                                           bounds.x,bounds.y,create?L"新建频谱":nullptr);
             Gdiplus::GdiplusShutdown(token);return result;
         };
         ports.command=[this](UINT command,const widget::Preferences& bounds){MenuCommand(command,bounds);};
@@ -71,7 +72,19 @@ struct SpectrumSession::Impl{
         const std::string style=spectrum::StyleName(prefs.style);
         return json+L",\"style\":\""+std::wstring(style.begin(),style.end())+
             L"\",\"scale\":"+std::to_wstring(spectrum::ScalePercent(w))+
-            L",\"pulse\":"+bar(prefs.pulse)+L",\"blocks\":"+bar(prefs.blocks)+L",\"waves\":"+bar(prefs.waves)+L"}";
+            L",\"pulse\":"+bar(prefs.pulse)+L",\"blocks\":"+bar(prefs.blocks)+L",\"waves\":"+bar(prefs.waves)+
+            L",\"color\":\""+widget_session::ColorText(prefs.blocks.color)+L"\"}";
+    }
+    // The settings page's 组件颜色: the one colour 样式二 is drawn in.
+    std::wstring EditColor(HWND owner){
+        if(stopped||applying||!owner||!IsWindow(owner))return State();
+        PickerGraphics graphics;
+        const auto& b=prefs.blocks;
+        LumeWidgetColor color{static_cast<BYTE>((b.color>>16)&255),static_cast<BYTE>((b.color>>8)&255),
+                              static_cast<BYTE>(b.color&255),static_cast<BYTE>(b.alpha)};
+        if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||stopped)return State();
+        auto next=prefs;next.blocks.color=(color.red<<16)|(color.green<<8)|color.blue;next.blocks.alpha=color.alpha;
+        const bool saved=Apply(next);return State(true,saved);
     }
     bool Running()const{return window.Handle()!=nullptr&&capture.Running();}
     void Draw(WidgetCanvas& canvas,float w,float h){
@@ -121,6 +134,13 @@ struct SpectrumSession::Impl{
         window.Paint();
         return true;
     }
+    static void ResetCurrentStyle(spectrum::Preferences& next) {
+        spectrum::Preferences defaults;
+        defaults.style=next.style;
+        next.Current()=defaults.Current();
+        next.window.width=defaults.window.width;
+        next.window.height=defaults.window.height;
+    }
     std::optional<std::wstring> HandlePage(ui::PageCommand command){
         using ui::PageCommand;
         if(stopped||applying)return {};
@@ -150,17 +170,18 @@ struct SpectrumSession::Impl{
             case PageCommand::SpectrumStylePulse:next.style=spectrum::Style::Pulse;break;
             case PageCommand::SpectrumStyleBlocks:next.style=spectrum::Style::Blocks;break;
             case PageCommand::SpectrumStyleWaves:next.style=spectrum::Style::Waves;break;
-            case PageCommand::SpectrumReset:next=spectrum::Preferences{};next.window.enabled=prefs.window.enabled;break;
+            case PageCommand::SpectrumReset:ResetCurrentStyle(next);break;
             default:return {};
         }
         const bool saved=Apply(next);return State(true,saved);
     }
     void Native(WidgetAction action,const widget::Preferences& bounds){
         if(stopped||applying)return;
+        if(action==WidgetAction::Create){if(const auto another=create)another();return;}
         if(action==WidgetAction::Settings){if(openSettings)openSettings();return;}
         if(action==WidgetAction::Liquid||action==WidgetAction::Frosted||action==WidgetAction::Solid)return;
         auto next=prefs;
-        if(action==WidgetAction::Reset){next=spectrum::Preferences{};next.window.enabled=prefs.window.enabled;}
+        if(action==WidgetAction::Reset){ResetCurrentStyle(next);}
         else{
             const auto placed=widget_session::ActionPreferences(action,prefs.window,bounds,WindowLimits,false);
             if(!placed)return;
@@ -172,13 +193,6 @@ struct SpectrumSession::Impl{
         if(stopped||applying)return;
         auto next=prefs;
         if(command>=30&&command<=32)next.style=static_cast<spectrum::Style>(command-30);
-        else if(command==IDM_LUME_WIDGET_COLOR){
-            auto& b=next.blocks;
-            LumeWidgetColor color{static_cast<BYTE>((b.color>>16)&255),static_cast<BYTE>((b.color>>8)&255),
-                                  static_cast<BYTE>(b.color&255),static_cast<BYTE>(b.alpha)};
-            if(!LumeWidgetColorPicker::Show(window.Handle(),color,RGB(255,255,255))||stopped||!window.Handle()||!prefs.window.enabled)return;
-            next=prefs;next.blocks.color=(color.red<<16)|(color.green<<8)|color.blue;next.blocks.alpha=color.alpha;
-        }
         else if(command>=IDM_LUME_WIDGET_SIZE_FIRST&&command<=IDM_LUME_WIDGET_SIZE_LAST){
             // Keep a position the user just dragged to.
             next.window.x=bounds.x;next.window.y=bounds.y;next.window.placed=bounds.placed;
@@ -216,6 +230,7 @@ struct SpectrumSession::Impl{
     }
     void Shutdown(){if(stopped)return;stopped=true;StopRuntime();}
     std::string path;Notify notify;std::function<void()> openSettings;
+    std::function<void()> create;
     LocalSettingsFileStore localFiles;spectrum::PreferencesStore store;spectrum::LoadedPreferences loaded;spectrum::Preferences prefs;
     std::vector<float> shown;spectrum::Motion motion;std::chrono::steady_clock::time_point last{};
     bool stopped=false,applying=false;std::wstring error;
@@ -227,6 +242,8 @@ SpectrumSession::SpectrumSession(HINSTANCE instance,std::string path,Notify noti
 SpectrumSession::~SpectrumSession()=default;
 bool SpectrumSession::Restore(){return impl_->Restore();}
 std::optional<std::wstring> SpectrumSession::HandlePage(ui::PageCommand command){return impl_->HandlePage(command);}
+std::wstring SpectrumSession::EditColor(HWND owner){return impl_->EditColor(owner);}
+void SpectrumSession::SetCreateHandler(std::function<void()> handler){impl_->create=std::move(handler);}
 std::wstring SpectrumSession::State()const{return impl_->State();}
 void SpectrumSession::Shutdown(){impl_->Shutdown();}
 bool SpectrumSession::Running()const{return impl_->Running();}

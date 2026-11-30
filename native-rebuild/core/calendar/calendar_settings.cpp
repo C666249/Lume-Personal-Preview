@@ -1,20 +1,13 @@
 #include "core/calendar/calendar_settings.h"
+#include <algorithm>
 namespace lume::calendar {
 Profile* Preferences::Active() noexcept {
-    switch (theme) {
-    case Theme::Spacious: return &profiles[0];
-    case Theme::Split: return &profiles[1];
-    case Theme::Todo: return &profiles[1];
-    }
-    return nullptr;
+    const auto index = ThemeProfileIndex(theme);
+    return index < 0 ? nullptr : &profiles[index];
 }
 const Profile* Preferences::Active() const noexcept {
-    switch (theme) {
-    case Theme::Spacious: return &profiles[0];
-    case Theme::Split: return &profiles[1];
-    case Theme::Todo: return &profiles[1];
-    }
-    return nullptr;
+    const auto index = ThemeProfileIndex(theme);
+    return index < 0 ? nullptr : &profiles[index];
 }
 std::string_view MaterialName(Material material) noexcept {
     switch (material) {
@@ -35,12 +28,18 @@ bool ValidRgba(Rgba value) noexcept {
 }
 bool ValidProfile(const Profile& p) noexcept {
     return p.x >= -32768 && p.x <= 32767 && p.y >= -32768 && p.y <= 32767 &&
-        p.width >= 320 && p.width <= 1440 && p.height >= 320 && p.height <= 720;
+        p.width >= kSquareSize && p.width <= kMaximumWidth &&
+        p.height >= kMinimumHeight && p.height <= kMaximumHeight;
 }
 bool ValidPreferences(const Preferences& value) noexcept {
-    return value.Active() && !MaterialName(value.material).empty() && !BoardViewName(value.boardView).empty() &&
-        ValidRgba(value.textColor) && ValidRgba(value.highlightColor) && ValidRgba(value.panelColor) &&
-        ValidProfile(value.profiles[0]) && ValidProfile(value.profiles[1]);
+    for (std::size_t i = 0; i < value.profiles.size(); ++i)
+        if (value.profiles[i].width < MinimumWidth(ProfileTheme(i))) return false;
+    return value.Active() && !BoardViewName(value.boardView).empty() &&
+        std::all_of(value.profiles.begin(), value.profiles.end(), ValidProfile) &&
+        std::all_of(value.appearances.begin(), value.appearances.end(), [](const Appearance& appearance) {
+            return !MaterialName(appearance.material).empty() && ValidRgba(appearance.textColor) &&
+                ValidRgba(appearance.highlightColor) && ValidRgba(appearance.panelColor);
+        });
 }
 bool ParseRgba(std::string_view text, Rgba& out) noexcept {
     if ((text.size() != 7 && text.size() != 9) || text.front() != '#') return false;

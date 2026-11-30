@@ -22,14 +22,16 @@ int main() {
     lume::calendar::CalendarPreferencesStore store(files);
     lume::calendar::Preferences expected;
     expected.enabled = true; expected.theme = lume::calendar::Theme::Split;
-    expected.textColor = {0xaabbcc,30}; expected.profiles[1] = {-120,20,999,555,true};
+    expected.ActiveAppearance().textColor = {0xaabbcc,30}; expected.profiles[1] = {-120,20,999,555,true};
+    expected.appearances[2].panelColor = {0x334455,78};
     Expect(store.Save(path,expected), "real Unicode-path calendar save succeeds");
     lume::platform::windows::LocalSettingsFileStore reopenedFiles;
     lume::calendar::CalendarPreferencesStore reopened(reopenedFiles);
     const auto loaded = reopened.Load(path);
     Expect(loaded.source == lume::calendar::PreferencesSource::Main && loaded.value.enabled &&
         loaded.value.theme == lume::calendar::Theme::Split && loaded.value.Active()->x == -120 &&
-        loaded.value.Active()->width == 999 && loaded.value.textColor.alpha == 30,
+        loaded.value.Active()->width == 999 && loaded.value.TextColor().alpha == 30 &&
+        loaded.value.appearances[2].panelColor.alpha == 78,
         "fresh file adapter and store reopen persisted Unicode-path preferences");
     std::string previous;
     Expect(files.Read(path,previous), "read original bytes");

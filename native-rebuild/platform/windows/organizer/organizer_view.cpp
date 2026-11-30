@@ -65,10 +65,11 @@ void Fallback(WidgetCanvas& canvas,WidgetRect r,organizer::ItemKind kind){
         canvas.Line(r.x+r.width*.32f,r.y+r.height*(.37f+row*.15f),
             r.x+r.width*(row==2?.55f:.68f),r.y+r.height*(.37f+row*.15f),0x8b9aba,.95f,1.5f);
 }
-WidgetRect IconBounds(WidgetRect r,bool collapsed,bool list,float scale=1,float lift=0,const WidgetRect* viewport=nullptr,float iconScale=1){
+WidgetRect IconBounds(WidgetRect r,bool collapsed,bool list,float scale=1,float lift=0,const WidgetRect* viewport=nullptr,
+    float iconScale=1,bool showNames=true){
     WidgetRect icon=collapsed?WidgetRect{r.x+6,r.y+6,40,40}:
         list?WidgetRect{r.x+9,r.y+(r.height-24*iconScale)/2,24*iconScale,24*iconScale}:
-        WidgetRect{r.x+(r.width-44*iconScale)/2,r.y+8.5f*iconScale,44*iconScale,44*iconScale};
+        WidgetRect{r.x+(r.width-44*iconScale)/2,r.y+(showNames?8.5f*iconScale:0.f),44*iconScale,44*iconScale};
     const float growth=icon.width*(scale-1);
     icon.x-=growth/2;icon.y-=growth/2+lift;icon.width+=growth;icon.height+=growth;
     // 整格可见时只约束图标绘制范围；部分行和浮动拖动项仍按真实位置裁切。
@@ -151,22 +152,28 @@ OrganizerLayout LayoutOrganizer(float width,float height,const organizer::Collec
         result.searchInput={28,63,std::max(0.f,width-56),30};
     }
     const float top=view.searchOpen?105.f:67.f;
-    result.viewport={21,top-2,std::max(0.f,width-42),std::max(0.f,height-(top-2)-(view.searchOpen?47.f:51.f))};
+    // The icons are cut off this far above the panel's lower edge: a little
+    // less than the side margin (21). It used to be 51, which cut a row off
+    // while it was still well inside the glass.
+    constexpr float bottomMargin=18;
+    result.viewport={21,top-2,std::max(0.f,width-42),std::max(0.f,height-(top-2)-bottomMargin)};
     const bool list=collection.layout==organizer::Layout::List;
     const float iconScale=static_cast<float>(std::clamp(collection.iconScale,50,120))/100;
-    const float cellWidth=list?result.viewport.width:std::min(result.viewport.width,82.f*iconScale);
-    const float cellHeight=list?std::max(42.f,42.f*iconScale):GridNameTop(iconScale)+GridNameHeight+3;
-    const float gap=list?4.f:8.f;
+    const float cellWidth=list?result.viewport.width:
+        std::min(result.viewport.width,44.f*iconScale);
+    const float cellHeight=list?std::max(42.f,42.f*iconScale):
+        collection.showNames?GridNameTop(iconScale)+GridNameHeight+3:44.f*iconScale;
+    const float gap=static_cast<float>(collection.iconSpacing)*(list?.5f:1.f);
     const std::size_t columns=list?1:std::max<std::size_t>(1,std::min<std::size_t>(indices.size(),
         static_cast<std::size_t>(std::max(1.f,std::floor((result.viewport.width+gap)/(cellWidth+gap))))));
     const auto rows=(indices.size()+columns-1)/columns;
     const float contentHeight=rows?static_cast<float>(rows)*(cellHeight+gap)-gap:0;
     result.maxScroll=std::max(0.f,contentHeight+6-result.viewport.height);
     const float scroll=std::clamp(view.scroll,0.f,result.maxScroll);
-    const float spare=list?0:std::max(0.f,result.viewport.width-static_cast<float>(columns)*cellWidth-static_cast<float>(columns-1)*gap);
-    const float around=spare/static_cast<float>(columns+1);
+    const float gridWidth=static_cast<float>(columns)*cellWidth+static_cast<float>(columns-1)*gap;
+    const float gridLeft=list?result.viewport.x:result.viewport.x+std::max(0.f,(result.viewport.width-gridWidth)/2);
     for(std::size_t i=0;i<indices.size();++i){
-        const float x=result.viewport.x+around+static_cast<float>(i%columns)*(cellWidth+gap+around);
+        const float x=gridLeft+static_cast<float>(i%columns)*(cellWidth+gap);
         const float y=top+static_cast<float>(i/columns)*(cellHeight+gap)-scroll;
         const WidgetRect cell{x,y,cellWidth,cellHeight};
         result.cells.push_back({indices[i],cell});
@@ -272,7 +279,8 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
     const auto drawCell=[&](std::size_t index,WidgetRect r,float scale,float lift,bool floating,bool showName=true){
         if(index>=collection.items.size())return;
         // Shell extraction belongs to OrganizerIconCache, never this paint path.
-        const auto icon=IconBounds(r,layout.collapsed,list,scale,lift,motion&&!floating?&layout.viewport:nullptr,iconScale);
+        const auto icon=IconBounds(r,layout.collapsed,list,scale,lift,
+            motion&&!floating?&layout.viewport:nullptr,iconScale,collection.showNames);
         if(!Intersects(r,layout.viewport)&&(!motion||!Intersects(icon,layout.viewport)))return;
         const bool selected=std::find(view.selection.begin(),view.selection.end(),index)!=view.selection.end();
         const bool hot=hover&&*hover==index,chosen=selected||(view.selected&&*view.selected==index);
@@ -295,7 +303,7 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
             Outline(canvas,tile,5,chosen?.62f:.35f,1,rgb);
         }
         if(!canvas.ImageBitmap(image?image(item):nullptr,icon))Fallback(canvas,icon,item.kind);
-        if(layout.collapsed||!showName)return;
+        if(layout.collapsed||!showName||!collection.showNames)return;
         if(list)
             Name(canvas,OrganizerWide(item.name),{r.x+21+24*iconScale,r.y+1,r.width-38-24*iconScale,r.height-2},
                 14,WidgetTextAlign::Left,true);
@@ -323,7 +331,8 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
             CountBadge(canvas,{v.x+v.width-34,v.y+8,20,20},motion->count,v);
         }else if(motion->count>1){
             if(primary!=motion->cells.rend())CountBadge(canvas,
-                IconBounds(primary->bounds,layout.collapsed,list,primary->scale,primary->lift,nullptr,iconScale),motion->count,layout.viewport);
+                IconBounds(primary->bounds,layout.collapsed,list,primary->scale,primary->lift,nullptr,iconScale,collection.showNames),
+                motion->count,layout.viewport);
         }
     }else for(const auto& cell:layout.cells){
         drawCell(cell.index,cell.bounds,1,0,false);

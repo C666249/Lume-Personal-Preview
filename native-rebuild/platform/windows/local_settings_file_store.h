@@ -19,6 +19,9 @@ public:
 std::string GetUiPreferencesPath();
 std::string GetCalendarPreferencesPath();
 std::string GetPerformancePreferencesPath();
+std::string GetPomodoroPreferencesPath();
+std::string GetCountdownPreferencesPath();
+std::string GetMomentsPreferencesPath();
 std::string GetSpectrumPreferencesPath();
 std::string GetAlmanacPreferencesPath();
 std::string GetTodayTodoPreferencesPath();

@@ -455,6 +455,8 @@ struct MusicDesktopControls::Impl {
         : instance(instance), handler(std::move(handler)), widgetHandler(std::move(widgetHandler)),
           coverWorker(std::move(wake)) {
         WidgetWindowPorts ports;
+        ports.glassScope = lume::platform::windows::glass_scope::Music;
+        ports.createLabel = L"新建音乐";  // Sends WidgetAction::Create.
         ports.draw = [this](WidgetCanvas& canvas, float w, float h) { Draw(canvas, w, h); };
         ports.interactiveAt = [this](float x, float y) { return Hit(x, y) >= 0; };
         ports.event = [this](HWND hwnd, UINT msg, WPARAM w, LPARAM l) { return Input(hwnd, msg, w, l); };
@@ -542,9 +544,11 @@ struct MusicDesktopControls::Impl {
         catch (...) { return false; }
         return true;
     }
+    bool external = false;
     void Update(const music::MusicSnapshot& snapshot) {
         if (stopped) return;
         auto next = ProjectMusicDesktopState(snapshot);
+        if (external) next.canSeek = false;
         const bool changedState=next.session!=state.session||next.trackId!=state.trackId||
             next.title!=state.title||next.artist!=state.artist||next.album!=state.album||
             next.status!=state.status||next.duration!=state.duration||next.position!=state.position||
@@ -775,6 +779,13 @@ struct MusicDesktopControls::Impl {
             result = HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE); Disable(); return;
         }
         try {
+            if (external) {
+                // Another program's music: Lume has nothing of its own to announce.
+                Check(controls->put_PlaybackStatus(Media::MediaPlaybackStatus_Closed));
+                Check(controls->put_IsEnabled(false));
+                Check(updater->ClearAll()); Check(updater->Update()); metadataDirty = true;
+                return;
+            }
             Check(controls->put_IsPlayEnabled(state.canToggle));
             Check(controls->put_IsPauseEnabled(state.canToggle));
             Check(controls->put_IsNextEnabled(state.canSkip));
@@ -1012,6 +1023,10 @@ MusicDesktopControls::MusicDesktopControls(HINSTANCE instance, CommandHandler ca
     : impl_(std::make_unique<Impl>(instance, std::move(callback), std::move(widgetCallback), std::move(wake))) {}
 MusicDesktopControls::~MusicDesktopControls() = default;
 void MusicDesktopControls::Update(const music::MusicSnapshot& snapshot) { impl_->Update(snapshot); }
+void MusicDesktopControls::SetExternal(bool external) {
+    if (impl_->external == external) return;
+    impl_->external = external; impl_->metadataDirty = true;
+}
 bool MusicDesktopControls::Configure(const widget::Preferences& prefs) {
     if (impl_->stopped || !impl_->window->Configure(prefs)) return false;
     impl_->prefs = prefs; return true;

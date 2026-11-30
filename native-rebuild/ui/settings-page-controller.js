@@ -1,3 +1,5 @@
+import {syncSettingsPending,syncSettingsInstances,settingsInstances,instanceScopes} from './settings-frame.js';
+
 // A bounded registry for component settings pages. Navigation, preview leases,
 // timers and host protocol validation remain owned by their existing callers.
 export function createSettingsPageController({root,pages,showNotice,afterSync=()=>{}}) {
@@ -11,12 +13,23 @@ export function createSettingsPageController({root,pages,showNotice,afterSync=()
     }
   }
   const syncScopes=(scopes,state)=>{
-    for(const scope of scopes)byScope.get(scope)?.sync?.(root,state);
+    for(const scope of scopes) {
+      const panel=root.querySelector(`[data-settings-scope="${scope}"]`) ||
+        root.querySelector(`[data-action="${scope==='clock'?'toggle':scope+'-toggle'}"]`);
+      if(scope!=='dynamicIsland')syncSettingsPending(panel,state[scope==='clock'?'status':`${scope}Status`]==='saving');
+      byScope.get(scope)?.sync?.(root,state);
+      if(instanceScopes.includes(scope))syncSettingsInstances(root,scope,state[scope]);
+    }
   };
   const statusKey=scope=>scope==='clock'?'status':`${scope}Status`;
   const errorKey=scope=>scope==='clock'?'error':`${scope}Error`;
   return {
-    render(scope,state,tab) {return byScope.get(scope)?.render?.(state,tab);},
+    render(scope,state,tab) {
+      const page=byScope.get(scope)?.render?.(state,tab);
+      // The frame leaves the widget switch empty; fill it from the state.
+      return typeof page==='string'&&instanceScopes.includes(scope)?
+        page.replace(settingsInstances(scope),()=>settingsInstances(scope,state[scope])):page;
+    },
     syncScopes,
     receive(event,previous,state) {
       let scope;

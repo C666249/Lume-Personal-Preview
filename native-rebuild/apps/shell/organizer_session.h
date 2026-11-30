@@ -26,6 +26,13 @@ public:
     ~OrganizerSession();
     bool Restore();
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
+    // Every organizer window has its own glass settings and corner radius.
+    // inherit: a window that just got a scope of its own starts with a copy
+    // of the organizer's first set. changed: the settings page now shows
+    // another window.
+    void SetGlassHandlers(std::function<void(uint32_t scope)> inherit,std::function<void()> changed);
+    // The glass scope of the window the settings page shows.
+    uint32_t SelectedGlassScope()const;
     std::optional<std::wstring> HandlePage(ui::PageCommand);
     std::wstring State()const;
     void Shutdown();

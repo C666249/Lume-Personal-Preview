@@ -82,7 +82,7 @@ export function home(state) {
 }
 export function card(item, state, isWidget = false) {
   const display=localizedItem(item);
-  const supported = ["clock","calendar","performance","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland","music","notes"].includes(item.id);
+  const supported = ["clock","calendar","performance","pomodoro","countdown","moments","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland","music","notes"].includes(item.id);
   const preferences = item.id==='music'?state.musicDesktop:item.id==='notes'?state.notes:item.id==='taskbar'?taskbarDisplayedPreferences(state):state[item.id];
   const enabled = item.id==='organizer'?organizerDisplayedEnabled(state):supported && !!preferences?.enabled;
   const status = item.id === "clock" ? state.status : state[`${item.id}Status`];

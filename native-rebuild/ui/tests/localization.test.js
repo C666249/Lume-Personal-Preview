@@ -103,7 +103,7 @@ function selectors(html) {
   return html.match(/\b(?:class|id|data-[\w-]+|role|style|value|min|max|step|aria-(?:checked|selected|current|expanded|controls))="[^"]*"/g);
 }
 
-test("localization exposes an explicit bilingual API with a Chinese default", async () => {
+test("localization exposes Simplified, Traditional, and English UI text", async () => {
   assert.ok(existsSync(new URL("../localization.js", import.meta.url)), "localization module exists");
   const { setLanguage, getLanguage, t } = await import("../localization.js");
   assert.equal(getLanguage(), "zh-CN");
@@ -112,6 +112,9 @@ test("localization exposes an explicit bilingual API with a Chinese default", as
   assert.equal(getLanguage(), "en");
   assert.equal(t("设置", "Settings"), "Settings");
   assert.equal(t("用户原文"), "用户原文");
+  assert.equal(setLanguage("zh-TW"), "zh-TW");
+  assert.equal(t("设置", "Settings"), "設置");
+  assert.equal(t("开机启动"), "開機啟動");
   for (const language of ["en-US", "zh", "", null, undefined, {}, "__proto__"]) {
     assert.equal(setLanguage(language), "zh-CN");
     assert.equal(getLanguage(), "zh-CN");

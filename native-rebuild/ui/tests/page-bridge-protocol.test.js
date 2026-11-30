@@ -147,8 +147,12 @@ test('settings page controls use the host ranges', () => {
     if (host[`v1|dock|${m[1]}|`]) expect(`dock.js state ${m[1]}`, `v1|dock|${m[1]}|`, m[2], m[3]);
   const spacing = dock.match(/dockIconSpacings=Array\.from\(\{length:(\d+)\},\(_,index\)=>(\d+)\+index\)/);
   expect('dock.js spacing list', 'v1|dock|iconSpacing|', spacing[2], Number(spacing[2]) + Number(spacing[1]) - 1);
-  for (const m of organizer.matchAll(/ettingsRange\((?:root,)?'organizer-icon-scale',[^]*?\?\?\d+,(\d+),(\d+),/g))
-    expect('organizer.js icon scale', 'v1|organizer|iconScale|', m[1], m[2]);
+  for (const [id,key,label] of [['organizer-icon-scale','iconScale','icon scale'],
+    ['organizer-icon-spacing','iconSpacing','icon spacing']]) {
+    const range=organizer.match(new RegExp(`ettingsRange\\((?:root,)?'${id}',[^]*?\\?\\?\\d+,(\\d+),(\\d+),`));
+    assert.ok(range,`organizer.js declares ${label} range`);
+    expect(`organizer.js ${label}`, `v1|organizer|${key}|`, range[1], range[2]);
+  }
   for (const m of minimize.matchAll(/'(durationMs|unhideDurationMs)',(\d+),(\d+)\)/g))
     expect(`minimize.js ${m[1]}`, `v1|minimize|${m[1]}|`, m[2], m[3]);
   const duration = controls.match(/const min=key==='durationMs'\?(\d+):(\d+),max=key==='durationMs'\?(\d+):(\d+);/);

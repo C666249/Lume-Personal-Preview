@@ -47,7 +47,8 @@ inline std::optional<minimize_animation::Preferences> MinimizePreferencesForPage
         case PageCommand::MinimizeModern:next.engine=minimize_animation::Engine::Modern;break;
         case PageCommand::MinimizeClassic:next.engine=minimize_animation::Engine::Classic;break;
         case PageCommand::MinimizeReset:{
-            const bool enabled=next.enabled;next={};next.enabled=enabled;break;
+            const auto previous=next;
+            next={};next.enabled=previous.enabled;next.engine=previous.engine;break;
         }
         default:return {};
     }

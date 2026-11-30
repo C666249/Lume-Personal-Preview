@@ -21,9 +21,11 @@ struct LumeMaterialKeyframe {
 struct LumeMaterialParameters {
     uint32_t size;
     HWND owner;
-    // 0: liquid widget, 1: frosted widget, 2: original frosted panel overlay.
-    // opticalProfile 5: island optics with attached top shoulders (profiles 0-4 unchanged).
-    // opticalProfile 6: widget liquid glass with subtle edge refraction.
+    // 0 or 3: liquid glass (materials/liquid-glass-studio.h, tuned by LumeStudioSettings),
+    // 1: frosted widget, 2: original frosted panel overlay,
+    // 4: the retired classic liquid shader; no setting offers it.
+    // opticalProfile 5: island outline with attached top shoulders.
+    // The other profiles select frosted variants; liquid glass ignores them.
     uint32_t frosted,opticalProfile,lightForeground;
     uint32_t pressed,reducedMotion;
     float contactX,contactY;
@@ -66,7 +68,11 @@ struct LumeMaterialParameters {
     // Optional array of timelineCount values, following the V7 timeline clock.
     float islandShape;
     const float* islandShapeTimeline;
+    // V9: which set of LumeStudioSettings a liquid glass uses (see
+    // LumeMaterialSetStudioSettingsFn). The caller chooses the numbers.
+    uint32_t studioScope;
 };
+inline constexpr uint32_t LumeMaterialParametersV8Size=offsetof(LumeMaterialParameters,studioScope);
 inline constexpr uint32_t LumeMaterialParametersV7Size=offsetof(LumeMaterialParameters,islandShape);
 inline constexpr uint32_t LumeMaterialParametersV1Size=offsetof(LumeMaterialParameters,cornerRadius);
 inline constexpr uint32_t LumeMaterialParametersV2Size=offsetof(LumeMaterialParameters,sceneAnchor);
@@ -86,3 +92,40 @@ using LumeMaterialUpdateFn=int (__cdecl*)(LumeMaterialHandle,const LumeMaterialP
 using LumeMaterialDetachFn=void (__cdecl*)(LumeMaterialHandle);
 using LumeMaterialInspectFn=int (__cdecl*)(LumeMaterialHandle,LumeMaterialStatus*);
 using LumeMaterialStatisticsFn=int (__cdecl*)(LumeMaterialStatisticsData*);
+// The controls of liquid glass, in the units of the liquid-glass-studio panel.
+// One set per scope: the surfaces attached with that studioScope use it and
+// redraw when it changes. A scope that was never set uses the defaults.
+struct LumeStudioSettings {
+    uint32_t size;
+    float refThickness;   // 1..80 CSS px
+    float refFactor;      // 1..4
+    float refDistance;    // 0..0.2
+    float refDispersion;  // 0..50
+    float tintRed,tintGreen,tintBlue; // 0..255
+    float tintAlpha;      // 0..1
+    float blurRadius;     // 1..200 device px
+    uint32_t blurEdge;    // 0: keep the refracting edge sharp, 1: blur it too
+    float glareAngle;     // -180..180 degrees
+    float glareFactor;    // 0..120
+    float glareRange,glareHardness,glareConvergence,glareOppositeFactor; // 0..100
+    float fresnelFactor,fresnelRange,fresnelHardness; // 0..100
+    float darkEdgeFactor; // 0..100
+    float darkEdgeWidth;  // 0..10 CSS px
+    float darkEdgeRange,darkEdgeFade; // 0..100
+    float darkEdgeSoftness; // 0..5 CSS px
+    float darkEdgeLighting; // 0..100
+    float shadowFactor;   // 0..100
+    float shadowExpand;   // 2..100 CSS px
+    float shadowX,shadowY; // -20..20 CSS px
+    // 磨砂玻璃 (frosted 1) reads only these: how much of the wallpaper's
+    // colour the pane takes on, how far it blurs, how light it is. 0..100.
+    float frostTint,frostBlur,frostBrightness;
+};
+// The defaults of the liquid-glass-studio panel, except the dark edge strength
+// (30 here, 60 there).
+inline constexpr LumeStudioSettings LumeStudioSettingsDefaults={
+    sizeof(LumeStudioSettings),20.f,1.4f,.05f,7.f,255.f,255.f,255.f,0.f,1.f,1u,
+    0.f,90.f,30.f,20.f,50.f,80.f,20.f,30.f,20.f,30.f,1.f,75.f,67.f,0.f,25.f,15.f,25.f,0.f,-10.f,70.f,60.f,50.f};
+// Null restores the defaults of the scope. Values outside the ranges above are
+// clamped. Returns 0 when the structure size is not understood. Any thread.
+using LumeMaterialSetStudioSettingsFn=int (__cdecl*)(uint32_t scope,const LumeStudioSettings*);

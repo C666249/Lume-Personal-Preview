@@ -1,5 +1,6 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect,syncSettingsControlBusy} from './settings-frame.js';
+import {settingsFrame,settingsSelect,syncSettingsSelect,syncSettingsControlBusy,settingsReset} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')]];
@@ -103,11 +104,12 @@ export function radialPage(state,tab='settings') {
     const status=available?t('可用','Available'):index===1?t('暂不可用','Unavailable'):'--';
     return `<li class="radial-slot${available?' active':''}" data-radial-slot="${index}"${available?' data-radial-available="true"':' aria-disabled="true"'}${placeholder?' data-radial-placeholder':''}><span class="radial-slot-index" aria-hidden="true">${index+1}</span><span class="radial-slot-label">${h(label)}</span><span class="radial-slot-status">${h(status)}</span></li>`;
   }).join('');
-  const disabled=busy(state),recordLabel=t('录制快捷键','Record shortcut'),resetLabel=t('恢复默认','Restore defaults');
+  const disabled=busy(state),recordLabel=t('录制快捷键','Record shortcut');
   const body=tab==='settings'?`<div class="setting-row"><label>${t('菜单项目','Menu slots')}</label><ol class="radial-slots" aria-label="${t('轮盘菜单项目','Radial menu slots')}">${slots}</ol></div>`+
     `<div class="setting-row"><label for="radial-material">${t('材质设置','Material')}</label>${settingsSelect('radial-material',t('材质设置','Material'),state.radial.material,materials(),disabled)}</div>`+
     `<div class="setting-row"><label for="radial-shortcut">${t('快捷键','Shortcut')}</label><button type="button" id="radial-shortcut" class="radial-shortcut" data-radial-shortcut title="${h(recordLabel)}" aria-label="${h(recordLabel)}" aria-pressed="false" aria-disabled="${disabled}" ${disabled?'disabled':''}>${h(shortcutLabel(state.radial.shortcutCode))}</button><span class="radial-recorder-status" role="status" data-radial-recorder-status hidden></span></div>`+
-    `<div class="reset-row"><button type="button" class="reset" data-action="radial-reset" title="${h(resetLabel)}" ${disabled?'disabled':''}>${resetLabel}</button></div>`:
+    glassSettingsSection('radial')+
+    `${settingsReset('radial-reset',disabled)}`:
     `<div class="settings-details"><h3>${t('功能说明','About this menu')}</h3><p>${description}</p></div>`;
   return settingsFrame({title,description,tab,body,status:radialStatus(state),error:state.radialStatus==='error',
     scope:'radial',backLabel:t('返回桌面美化','Back to desktop styles')});

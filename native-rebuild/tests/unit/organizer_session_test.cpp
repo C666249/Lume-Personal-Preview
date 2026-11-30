@@ -792,6 +792,16 @@ int main(int argc,char** argv){
             for(const auto& cell:narrow.cells)Expect(cell.bounds.x>=narrow.viewport.x&&
                 cell.bounds.x+cell.bounds.width<=narrow.viewport.x+narrow.viewport.width+.01f,"all icon sizes fit the narrow column");
         }
+        const auto spacingReply=session.HandlePage(ui::ParsePageCommand(L"v1|organizer|iconSpacing|0"));
+        Expect(spacingReply&&nlohmann::json::parse(OrganizerUtf8(*spacingReply)).at("iconSpacing")==0&&
+            organizer::Find(session.Snapshot(),"default")->iconSpacing==0,"icon spacing command saves and publishes its value");
+        const auto namesReply=session.HandlePage(PageCommand::OrganizerShowNamesOff);
+        Expect(namesReply&&nlohmann::json::parse(OrganizerUtf8(*namesReply)).at("showNames")==false&&
+            !organizer::Find(session.Snapshot(),"default")->showNames,"name visibility command saves and publishes its value");
+        files.fail=true;session.HandlePage(ui::ParsePageCommand(L"v1|organizer|iconSpacing|24"));
+        Expect(organizer::Find(session.Snapshot(),"default")->iconSpacing==0,
+            "failed spacing save restores the previous layout value");
+        files.fail=false;
         files.fail=true;session.HandlePage(ui::ParsePageCommand(L"v1|organizer|iconScale|60"));
         Expect(organizer::Find(session.Snapshot(),"default")->iconScale==120,"failed icon size save restores previous size");
         files.fail=false;session.HandlePage(ui::ParsePageCommand(L"v1|organizer|iconScale|100"));

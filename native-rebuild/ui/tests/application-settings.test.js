@@ -10,17 +10,21 @@ test('独立设置模块验证固定快照，不接受旧更新协议或凭据',
   assert.ok(existsSync(moduleUrl),'需要独立 application-settings.js');
   const {mountApplicationSettings,isApplicationSettingsSnapshot}=await import(moduleUrl);
   assert.equal(typeof mountApplicationSettings,'function');
-  const message={version:1,type:'app-settings-state',revision:1,language:'zh-CN',balancedMode:true,autostart:false,
+  const message={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:'dark-violet',balancedMode:true,autostart:false,
     busy:false,error:'',update:{status:'idle',version:'',progress:0}};
   assert.equal(isApplicationSettingsSnapshot(message),true);
-  for(const fields of [{language:'fr'},{balancedMode:1},{autostart:null},{busy:'true'},{revision:-1},
+  for(const fields of [{language:'fr'},{uiTheme:'bright-red'},{balancedMode:1},{autostart:null},{busy:'true'},{revision:-1},
     {revision:Infinity},{error:'<script>'},{token:'secret'},{update:{status:'latest',version:'',progress:0}},
     {update:{status:'available',version:'2',progress:101}}])
     assert.equal(isApplicationSettingsSnapshot({...message,...fields}),false,JSON.stringify(fields));
   const css=readFileSync(new URL('../application-settings.css',import.meta.url),'utf8');
-  assert.match(css,/grid-template-columns:\s*220px minmax\(0,\s*1fr\)/);
-  assert.match(css,/grid-template-columns:\s*190px minmax\(0,\s*1fr\)/);
+  const shared=readFileSync(new URL('../settings-frame.css',import.meta.url),'utf8');
+  assert.match(shared,/\.settings--sidebar, \.application-settings\s*\{/);
+  assert.doesNotMatch(css,/grid-template-columns:\s*(?:220|190)px/,'application settings reuse the shared responsive sidebar');
   assert.match(css,/width:\s*88px/);
+  assert.equal(isApplicationSettingsSnapshot({...message,uiTheme:'light-blue'}),true,'旧云白快照的其他设置仍可读取');
+  assert.match(await readFileSync(new URL('../application-settings.js',import.meta.url),'utf8'),/data-setting="autostart"/);
+  assert.doesNotMatch(await readFileSync(new URL('../application-settings.js',import.meta.url),'utf8'),/data-support-note/);
 });
 test('设置 DOM 的 pending、语言、返回与更新兼容性回归',t=>{
   const jsdom=process.env.LUME_JSDOM_PATH || process.env.LUME_JSDOM;

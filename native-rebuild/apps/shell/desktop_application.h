@@ -24,18 +24,23 @@
 #include <string>
 
 namespace lume::shell {
-enum class ManagerPage { Home,Clock,Calendar,Performance,Almanac,Weather,Organizer,Icons,Taskbar,MinimizeAnimation,ApplicationSettings,Account,Music,MusicDesktop,Radial,Dock,TodayTodo,DynamicIsland,Spectrum };
+enum class ManagerPage { Home,Clock,Calendar,Performance,Almanac,Weather,Organizer,Icons,Taskbar,MinimizeAnimation,ApplicationSettings,Account,Music,MusicDesktop,Radial,Dock,TodayTodo,DynamicIsland,Spectrum,Pomodoro,Countdown,Moments };
 struct DesktopApplicationOptions {
     // Explicit paths are required. Production resolves them in RunDesktopApplication;
     // same-process verification supplies paths below its own build-artifacts folder.
     std::string clockPreferencesPath;
     std::string calendarPreferencesPath;
     std::string performancePreferencesPath;
+    std::string pomodoroPreferencesPath;
+    std::string countdownPreferencesPath;
+    std::string momentsPreferencesPath;
     std::string spectrumPreferencesPath;
     std::string almanacPreferencesPath;
     std::string weatherPreferencesPath;
     std::string todayTodoPreferencesPath;
     std::string dynamicIslandPreferencesPath;
+    // Every component's liquid glass settings; empty keeps them in memory only.
+    std::string glassSettingsPath;
     std::string organizerPreferencesPath;
     RadialSessionOptions radial;
     DockSessionOptions dock;

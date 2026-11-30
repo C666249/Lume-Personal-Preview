@@ -16,15 +16,23 @@ export const initialState = () => ({
   musicReturn: null,
   slide: 0,
   query: "",
-  clock: { enabled: false, style: "welfare" },
+  clock: { enabled: false, style: "welfare", material: "none" },
   notes: { enabled: false, pending: false },
-  calendar: { enabled:false,theme:"spacious",material:"frosted-glass",textColor:"#ffffff",highlightColor:"#0a84ff",locked:false,running:false },
+  calendar: { enabled:false,theme:"spacious",material:"frosted-glass",panelColor:"#2c2c2e",textColor:"#ffffff",highlightColor:"#0a84ff",locked:false,running:false },
   calendarStatus: "loading",
   calendarError: "",
   calendarLoadStatus: "loaded",
   reminderAvailable: null,
   calendarMaterialStatus: "inactive",
-  performance: {enabled:false,running:false,locked:false,material:"frosted-glass",width:340,height:216},
+  performance: {enabled:false,running:false,locked:false,material:"frosted-glass",width:320,height:152,style:"1",color:"#ffffff"},
+  pomodoro:{enabled:false,running:false,locked:false,material:"frosted-glass",width:320,height:152,style:"1",color:"#ffffff",
+    focus:25,shortBreak:5,longBreak:15,rounds:4,autoStart:true,sound:true,phase:"focus",timing:false,round:1,completed:0,remaining:1500,instance:1,instances:1},
+  pomodoroStatus:"loading",pomodoroError:"",pomodoroLoadStatus:"fresh",pomodoroMaterialStatus:"inactive",
+  countdown:{enabled:false,running:false,locked:false,material:"frosted-glass",width:320,height:152,style:"1",color:"#ffffff",accent:"#ffffff",
+    preset:"springFestival",title:"春节",date:0,yearly:false,mode:"down",days:0,set:false,instance:1,instances:1},
+  countdownStatus:"loading",countdownError:"",countdownLoadStatus:"fresh",countdownMaterialStatus:"inactive",
+  moments:{enabled:false,running:false,locked:false,material:"frosted-glass",width:320,height:152,style:"1",interval:8,shuffle:false,items:[],instance:1,instances:1},
+  momentsStatus:"loading",momentsError:"",momentsLoadStatus:"fresh",momentsMaterialStatus:"inactive",
   performanceStatus:"loading",
   performanceError:"",
   performanceLoadStatus:"fresh",
@@ -42,13 +50,14 @@ export const initialState = () => ({
   almanacError:"",
   almanacLoadStatus:"fresh",
   almanacMaterialStatus:"inactive",
-  weather: {enabled:false,running:false,locked:false,material:"frosted-glass",city:"auto",width:320,height:152},
+  weather: {enabled:false,running:false,locked:false,material:"frosted-glass",city:"auto",style:"1",width:320,height:152},
   weatherStatus:"loading",
   weatherError:"",
   weatherLoadStatus:"fresh",
   weatherMaterialStatus:"inactive",
   weatherData:{loading:false,error:"",hasWeather:false,cacheWriteFailed:false,systemLocation:"unknown"},
-  organizer:{enabled:false,running:false,locked:false,material:"frosted-glass",width:420,height:392,title:"桌面收纳",count:0,mode:"expanded",layout:"icons",iconScale:70,
+  organizer:{enabled:false,running:false,locked:false,material:"frosted-glass",width:420,height:392,title:"桌面收纳",count:0,mode:"expanded",layout:"icons",iconScale:70,iconSpacing:8,showNames:true,
+    instance:1,instances:1,collectNew:true,
     collections:[{id:"default",title:"桌面收纳",enabled:false,running:false,count:0}]},
   organizerStatus:"loading",
   organizerPending:null,
@@ -87,6 +96,9 @@ const views = [
   "clock",
   "calendar",
   "performance",
+  "pomodoro",
+  "countdown",
+  "moments",
   "spectrum",
   "almanac",
   "todayTodo",
@@ -192,6 +204,7 @@ export function reduce(state, event) {
       if (event.scope === "almanac") return {...state,almanacStatus:"saving"};
       if (event.scope === "todayTodo") return {...state,todayTodoStatus:"saving"};
       if (event.scope === "performance") return {...state,performanceStatus:"saving"};
+      if (["pomodoro","countdown","moments"].includes(event.scope)) return {...state,[`${event.scope}Status`]:"saving"};
       if (event.scope === "spectrum") return {...state,spectrumStatus:"saving"};
       if (event.scope === "calendar") return { ...state, calendarStatus:"saving" };
       return { ...state, status: "saving" };
@@ -205,9 +218,10 @@ export function reduce(state, event) {
       if (event.scope === "almanac") return {...state,almanacStatus:"unavailable"};
       if (event.scope === "todayTodo") return {...state,todayTodoStatus:"unavailable"};
       if (event.scope === "performance") return {...state,performanceStatus:"unavailable",resourceSnapshot:null};
+      if (["pomodoro","countdown","moments"].includes(event.scope)) return {...state,[`${event.scope}Status`]:"unavailable"};
       if (event.scope === "spectrum") return {...state,spectrumStatus:"unavailable"};
       if (event.scope === "calendar") return { ...state, calendarStatus:"unavailable" };
-      if (event.scope === "all") return { ...state, status:"unavailable",...unavailableIslandState(),...unavailableSystemFeatureState(),radialStatus:"unavailable",dockStatus:"unavailable",calendarStatus:"unavailable",performanceStatus:"unavailable",resourceSnapshot:null,spectrumStatus:"unavailable",almanacStatus:"unavailable",todayTodoStatus:"unavailable",weatherStatus:"unavailable",organizerStatus:"unavailable",wallpaperStatus:"unavailable",wallpaperRequestRevision:null,
+      if (event.scope === "all") return { ...state, status:"unavailable",...unavailableIslandState(),...unavailableSystemFeatureState(),radialStatus:"unavailable",dockStatus:"unavailable",calendarStatus:"unavailable",performanceStatus:"unavailable",pomodoroStatus:"unavailable",countdownStatus:"unavailable",momentsStatus:"unavailable",resourceSnapshot:null,spectrumStatus:"unavailable",almanacStatus:"unavailable",todayTodoStatus:"unavailable",weatherStatus:"unavailable",organizerStatus:"unavailable",wallpaperStatus:"unavailable",wallpaperRequestRevision:null,
         organizerPending:null,wallpaperEngagement:emptyWallpaperEngagement(state.wallpaperEngagement.revision) };
       return { ...state, status: "unavailable" };
     case "host": {
@@ -270,32 +284,42 @@ export function reduce(state, event) {
       }
       if(m.type==="organizer-state") {
         const pending=state.organizerStatus==="saving"&&m.result==="snapshot";
-        return {...state,organizer:{enabled:m.enabled,running:m.running,locked:m.locked,material:m.material,width:m.width,height:m.height,title:m.title,count:m.count,mode:m.mode,layout:m.layout,iconScale:m.iconScale??100,collections:m.collections.map(collection=>({...collection}))},
+        return {...state,organizer:{enabled:m.enabled,running:m.running,locked:m.locked,material:m.material,width:m.width,height:m.height,title:m.title,count:m.count,mode:m.mode,layout:m.layout,iconScale:m.iconScale??100,iconSpacing:m.iconSpacing??8,showNames:m.showNames??true,instance:m.instance??1,instances:m.instances??1,collectNew:m.collectNew??true,collections:m.collections.map(collection=>({...collection}))},
           organizerError:m.error,organizerLoadStatus:m.loadStatus,organizerMaterialStatus:m.materialStatus,
           organizerPending:pending?state.organizerPending:null,
           organizerStatus:pending?"saving":m.error||m.loadStatus==="failed"?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle"};
       }
       if(m.type==="weather-state") {
         const pending=state.weatherStatus==="saving"&&m.result==="snapshot";
-        const {enabled,running,locked,material,width,height,city}=m;
-        return {...state,weather:{enabled,running,locked,material,width,height,city},
+        const {enabled,running,locked,material,width,height,city,style="1"}=m;
+        return {...state,weather:{enabled,running,locked,material,width,height,city,style,instance:m.instance,instances:m.instances},
           weatherError:m.error,weatherLoadStatus:m.loadStatus,weatherMaterialStatus:m.materialStatus,
           weatherStatus:pending?"saving":m.error||m.loadStatus==="failed"?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle",
           weatherData:{loading:m.loading,error:m.weatherError,cacheWriteFailed:m.cacheWriteFailed,hasWeather:m.hasWeather,systemLocation:m.systemLocation,
             source:m.source,fetchedAt:m.fetchedAt,sourceUpdatedAt:m.sourceUpdatedAt,validAt:m.validAt,remainingDay:m.remainingDay}};
       }
+      if(["pomodoro-state","countdown-state","moments-state"].includes(m.type)) {
+        const scope=m.type.slice(0,-"-state".length);
+        const pending=state[`${scope}Status`]==="saving" && m.result==="snapshot";
+        const {version,type,materialStatus,loadStatus,error,result,saved,...values}=m;
+        return {...state,[scope]:values,
+          [`${scope}Error`]:error,[`${scope}LoadStatus`]:loadStatus,[`${scope}MaterialStatus`]:materialStatus,
+          [`${scope}Status`]:pending?"saving":error||loadStatus==="failed"?"error":saved?"saved":loadStatus==="recovered"?"recovered":"idle"};
+      }
       if(["performance-state","almanac-state","todayTodo-state"].includes(m.type)) {
         const scope=m.type==="todayTodo-state"?"todayTodo":m.type==="almanac-state"?"almanac":"performance";
         const pending=state[`${scope}Status`]==="saving" && m.result==="snapshot";
         const {enabled,running,locked,material,width,height}=m;
-        return {...state,[scope]:{enabled,running,locked,material,width,height},
+        const many=scope==="todayTodo"?{}:{instance:m.instance,instances:m.instances};
+        const look={...(scope==="performance"?{style:m.style,color:m.color}:scope==="todayTodo"?{color:m.color}:{}),...many};
+        return {...state,[scope]:{enabled,running,locked,material,width,height,...look},
           [`${scope}Error`]:m.error,[`${scope}LoadStatus`]:m.loadStatus,[`${scope}MaterialStatus`]:m.materialStatus,
           [`${scope}Status`]:pending?"saving":m.error||m.loadStatus==="failed"?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle"};
       }
       if (m.type === "spectrum-state") {
         const pending=state.spectrumStatus==="saving" && m.result==="snapshot";
-        const {enabled,running,locked,width,height,style,scale,pulse,blocks,waves}=m;
-        return {...state,spectrum:{enabled,running,locked,width,height,style,scale,pulse:{...pulse},blocks:{...blocks},waves:{...waves}},
+        const {enabled,running,locked,width,height,style,scale,pulse,blocks,waves,color}=m;
+        return {...state,spectrum:{enabled,running,locked,width,height,style,scale,color,instance:m.instance,instances:m.instances,pulse:{...pulse},blocks:{...blocks},waves:{...waves}},
           spectrumError:m.error,spectrumLoadStatus:m.loadStatus,
           spectrumStatus:pending?"saving":m.error||m.loadStatus==="failed"?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle"};
       }
@@ -305,13 +329,14 @@ export function reduce(state, event) {
         const result=m.result ?? (m.saved ? "applied" : "snapshot");
         const loadStatus=m.loadStatus ?? "loaded";
         const error=m.error || (result === "cancelled" ? state.calendarError : "");
-        return { ...state, calendar:{...m.calendar},calendarError:error,calendarLoadStatus:loadStatus,calendarMaterialStatus:m.materialStatus,
-          calendarStatus:error ? "error" : m.saved ? "saved" : loadStatus === "failed" ? "error" : loadStatus === "recovered-backup" ? "recovered" : "idle" };
+        const pending=state.calendarStatus==="saving" && m.result==="snapshot" && !error && loadStatus!=="failed";
+        return { ...state, calendar:{panelColor:'#2c2c2e',...m.calendar,instance:m.instance??1,instances:m.instances??1},calendarError:error,calendarLoadStatus:loadStatus,calendarMaterialStatus:m.materialStatus,
+          calendarStatus:pending ? "saving" : error ? "error" : m.saved ? "saved" : loadStatus === "failed" ? "error" : loadStatus === "recovered-backup" ? "recovered" : "idle" };
       }
       if (m.type === "settings")
         return {
           ...state,
-          clock: { ...m.clock },
+          clock: { ...m.clock, instance: m.instance ?? 1, instances: m.instances ?? 1 },
           status: m.saved ? "saved" : "error",
           error: m.error || "",
         };

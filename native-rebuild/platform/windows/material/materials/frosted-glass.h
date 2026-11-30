@@ -39,6 +39,43 @@ float3 knownColor(float2 samplePoint, float3 fallback) {
   return lerp(fallback, tap.rgb / max(tap.a, 0.0001), saturate(tap.a));
 }
 
+// The wallpaper's colour around a point: a coarse mip level of the scene, read
+// over a 5 x 5 grid drawn part of the way towards the pane's middle, so a widget takes
+// one colour and a long Dock still follows what lies behind it. Every distance
+// is in screen pixels. The scene texture follows the lens, so its size and
+// origin change while a Dock magnifies; a level or reach taken from that size
+// made the colour jump on every such change.
+float3 ambientColor(float2 samplePoint, float3 fallback) {
+  float dpi = max(effect.w, 0.5);
+  float level = log2(40.0 * dpi);
+  float2 middle = samplePoint
+      + clamp(lensOrigin + lensSize * 0.5 - samplePoint, -200.0 * dpi, 200.0 * dpi) * 0.6;
+  static const float ambientWeights[5] = {1.0, 2.0, 2.0, 2.0, 1.0};
+  float4 sum = 0.0;
+  [unroll] for (int y = 0; y < 5; ++y) {
+    [unroll] for (int x = 0; x < 5; ++x) {
+      float2 tap = middle + float2(x - 2, y - 2) * 80.0 * dpi;
+      sum += desktopTexture.SampleLevel(linearClamp, sampleUv(tap), level)
+          * ambientWeights[x] * ambientWeights[y];
+    }
+  }
+  if (sum.a < 0.0001) return fallback;
+  return sum.rgb / sum.a;
+}
+
+// The colour of 磨砂玻璃: the blurred backdrop pulled towards the wallpaper's
+// own colour, a little richer and lighter, never so light that white text is
+// lost. frost: colour pick-up, blur, brightness, each 0..1.
+float3 frostTone(float3 soft, float3 ambient, float3 frost) {
+  static const float3 lumaWeights = float3(0.299, 0.587, 0.114);
+  float3 color = lerp(soft, ambient, frost.x * 0.85);
+  float luma = dot(color, lumaWeights);
+  color = max(luma + (color - luma) * (1.0 + 0.45 * frost.x), 0.0);
+  color = lerp(color, float3(1.0, 1.0, 1.0), 0.14) * lerp(0.62, 1.18, frost.z);
+  float ceiling = lerp(0.46, 0.82, frost.z);
+  return color * min(1.0, ceiling / max(dot(color, lumaWeights), 0.001));
+}
+
 float roundedDistance(float2 p, float2 halfSize, float radius) {
   float2 q = abs(p) - halfSize + radius;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
@@ -148,6 +185,11 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   // dock: only soft colour fields of the wallpaper remain.
   bool dockPane = pane && optical.y >= 2.5;
   float spread = dockPane ? 3.0 : 1.0;
+  // motion carries the three controls of 磨砂玻璃 (pick-up, blur, brightness)
+  // and 1; all zero for the overlays of a liquid glass, which keep the
+  // earlier frost.
+  bool tinted = motion.w > 0.5;
+  if (tinted) spread = max(spread, lerp(1.0, 6.0, motion.y));
   static const float weights[9] = {0.0474670, 0.0894924, 0.1388139, 0.1771513, 0.0941508,
       0.1771513, 0.1388139, 0.0894924, 0.0474670};
   static const float offsets[9] = {-7.408452, -5.432513, -3.456897, -1.481490, 0.0,
@@ -155,7 +197,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   // At spread 1 the taps lie about 2 px apart. Spread wider, read a mip level
   // that far down, so each tap already averages its gap instead of picking
   // single pixels of fine detail (which showed as grain).
-  float level = dockPane ? log2(max(spread * scale * 1.98, 1.0)) : 0.0;
+  float level = dockPane || tinted ? log2(max(spread * scale * 1.98, 1.0)) : 0.0;
   [unroll] for (int y = 0; y < 9; ++y) {
     [unroll] for (int x = 0; x < 9; ++x) {
       float2 tap = samplePoint + float2(offsets[x], offsets[y]) * scale * spread;
@@ -164,6 +206,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   }
   if (sum.a < 0.0001) return float4(0, 0, 0, 0);
   float3 soft = sum.rgb / sum.a;
+  if (tinted) soft = frostTone(soft, ambientColor(screenPoint, soft), motion.xyz);
   if (pane) {
     // Two frost families:
     //  - profiles 0-2 (desktop widgets, calendar editors, their inner panels and
@@ -174,7 +217,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float paneBorder = 1.0 - smoothstep(0.0, 1.25 * dpi, inside);
     float3 color;
     [branch] if (optical.y >= 2.5) {
-      color = soft * 0.486 + 0.045;
+      color = tinted ? soft * 0.92 : soft * 0.486 + 0.045;
       float sheen = (1.0 - smoothstep(0.0, 14.0 * dpi, p.y + lensSize.y * 0.5)) * 0.05;
       color += sheen;
       color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * 0.28);
@@ -183,9 +226,13 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     } else {
       // Scale the backdrop, never add to it: an additive lift compresses the
       // channel differences and turns a blue wallpaper into neutral grey.
-      color = soft * 0.58;
+      color = tinted ? soft : soft * 0.58;
     }
-    color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * 0.10);
+    // 磨砂玻璃: a touch lighter towards the top, and a thin bright rim that is
+    // strongest along the top edge.
+    float topness = saturate(0.5 - p.y / max(lensSize.y, 1.0));
+    if (tinted) color *= 0.97 + 0.06 * topness;
+    color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * (tinted ? 0.20 + 0.16 * topness : 0.10));
     float alpha = mask * saturate(sum.a);
     return float4(saturate(color) * alpha, alpha + shadow * (1.0 - alpha));
   }
@@ -194,7 +241,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float2 dispersion = direction * (0.65 * scale * edge) * (1.0 - 0.85 * softEdge);
   float3 refracted = float3(knownColor(samplePoint + dispersion, soft).r,
       knownColor(samplePoint, soft).g, knownColor(samplePoint - dispersion, soft).b);
-  float3 color = lerp(soft, refracted, edge * 0.32 * (1.0 - 0.6 * softEdge));
+  float3 color = lerp(soft, refracted, edge * 0.32 * (1.0 - 0.6 * softEdge) * (tinted ? 0.0 : 1.0));
   // Overlay panels (widget inner cards, calendar editors, the launchpad's
   // search field) sit one step lighter than their pane. A small white mix keeps
   // the hue; a flat grey base would desaturate them the same way.

@@ -149,6 +149,7 @@ struct NotesPageWindow::State : std::enable_shared_from_this<State> {
         p.size = sizeof(p);
         p.owner = hwnd;
         p.frosted = !Compact() || options.preferences.frosted ? 1u : 0u;
+        p.studioScope = lume::platform::windows::glass_scope::Notes;
         p.opticalProfile = 1;
         p.lightForeground = 1;
         p.cornerRadius = kCornerRadius;

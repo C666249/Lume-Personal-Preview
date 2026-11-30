@@ -30,9 +30,23 @@ CalendarSession::CalendarSession(HINSTANCE instance,std::string path,Notify noti
       }) {runtime_.BindTodos(todos_->Port());
           runtime_.SetMaterialChanged([this]{if(!stopped_&&notify_)notify_(State(),false);});}
 CalendarSession::~CalendarSession() { Shutdown(); }
-bool CalendarSession::Restore() { return !stopped_ && controller_.Restore(); }
+bool CalendarSession::Restore() {
+    if(stopped_)return false;
+    const bool ok=controller_.Restore();SyncWeatherConsumer();return ok;
+}
+void CalendarSession::SetWeatherConsumer(std::function<void(bool)> consumer) {
+    weatherConsumer_=std::move(consumer);weatherRequested_=false;SyncWeatherConsumer();
+}
+void CalendarSession::SyncWeatherConsumer() {
+    const bool wanted=!stopped_&&controller_.Running()&&controller_.Snapshot().theme==calendar::Theme::Island;
+    if(wanted==weatherRequested_)return;
+    weatherRequested_=wanted;if(weatherConsumer_)weatherConsumer_(wanted);
+}
 void CalendarSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler) { materialSelection_=std::move(handler); }
-bool CalendarSession::Apply(calendar::Action action) { return !stopped_ && controller_.Handle(action); }
+bool CalendarSession::Apply(calendar::Action action) {
+    if(stopped_)return false;
+    const bool ok=controller_.Handle(action);SyncWeatherConsumer();return ok;
+}
 std::wstring CalendarSession::State(ui::CalendarPageResult result) const {
     auto state=ui::CalendarPageState(controller_,loaded_.status,result);
     const auto material=runtime_.MaterialState();
@@ -46,7 +60,7 @@ std::wstring CalendarSession::State(ui::CalendarPageResult result) const {
 std::optional<std::wstring> CalendarSession::HandlePage(ui::PageCommand command,HWND owner) {
     if(stopped_ || editing_) return std::nullopt;
     if(command==ui::PageCommand::Ready) return State();
-    if(command==ui::PageCommand::CalendarTextColor || command==ui::PageCommand::CalendarHighlightColor)
+    if(command==ui::PageCommand::CalendarTextColor || command==ui::PageCommand::CalendarHighlightColor || command==ui::PageCommand::CalendarPanelColor)
         return EditColor(command,owner);
     if(const auto action=ui::CalendarActionForPage(command)) {
         Apply(*action);
@@ -59,6 +73,7 @@ void CalendarSession::HandleNative(calendar::Action action) {
     // Do not save, clear an existing error, or acknowledge that pending page command.
     // Recovery likewise stays read-only until an explicit user action saves it.
     if(stopped_ || editing_ || (action.type==calendar::ActionType::Bounds && action.automatic && loaded_.status!=calendar::LoadStatus::Loaded)) return;
+    if(action.type==calendar::ActionType::Create) { if(const auto another=create_) another(); return; }
     const auto request=materialSelection_;
     if(request&&action.type==calendar::ActionType::Material) {
         const auto command=action.value==static_cast<int>(calendar::Material::LiquidGlass)?ui::PageCommand::CalendarLiquidGlass:
@@ -74,7 +89,9 @@ std::wstring CalendarSession::EditColor(ui::PageCommand command,HWND owner) {
     if(!owner || !IsWindow(owner)) return State(ui::CalendarPageResult::Cancelled);
     EditorGraphics graphics;
     if(!graphics.Ready()) return State(ui::CalendarPageResult::Cancelled);
-    const auto original=command==ui::PageCommand::CalendarTextColor?controller_.Snapshot().textColor:controller_.Snapshot().highlightColor;
+    const auto& preferences=controller_.Snapshot();
+    const auto original=command==ui::PageCommand::CalendarTextColor?preferences.TextColor():
+        command==ui::PageCommand::CalendarPanelColor?preferences.PanelColor():preferences.HighlightColor();
     LumeWidgetColor color{static_cast<BYTE>((original.rgb>>16)&255),static_cast<BYTE>((original.rgb>>8)&255),
         static_cast<BYTE>(original.rgb&255),static_cast<BYTE>(original.alpha)};
     editing_=true;
@@ -87,7 +104,9 @@ std::wstring CalendarSession::EditColor(ui::PageCommand command,HWND owner) {
     if(enableSurface && IsWindow(surface)) EnableWindow(surface,TRUE);
     if(!accepted || stopped_ || epoch!=editorEpoch_ || !IsWindow(owner)) return State(ui::CalendarPageResult::Cancelled);
     const int rgb=(static_cast<int>(color.red)<<16)|(static_cast<int>(color.green)<<8)|color.blue;
-    Apply({command==ui::PageCommand::CalendarTextColor?calendar::ActionType::TextColor:calendar::ActionType::HighlightColor,rgb,color.alpha});
+    const auto action=command==ui::PageCommand::CalendarTextColor?calendar::ActionType::TextColor:
+        command==ui::PageCommand::CalendarPanelColor?calendar::ActionType::PanelColor:calendar::ActionType::HighlightColor;
+    Apply({action,rgb,color.alpha});
     return State(ui::CalendarPageResult::Applied);
 }
 void CalendarSession::CancelEditor() { ++editorEpoch_;runtime_.CancelTodoEditor(); }
@@ -103,6 +122,6 @@ bool CalendarSession::OpenTodo(const std::string& taskId) {
 }
 void CalendarSession::Shutdown() {
     if(stopped_) return;
-    stopped_=true;CancelEditor();controller_.Shutdown();
+    stopped_=true;CancelEditor();controller_.Shutdown();SyncWeatherConsumer();weatherConsumer_={};
 }
 }

@@ -163,6 +163,12 @@
         922,
         654
       ]
+    },
+    {
+      "id": "tools",
+      "label": "工具",
+      "master": "tools-default-256.png",
+      "selected": "tools-selected-256.png"
     }
   ]
 }

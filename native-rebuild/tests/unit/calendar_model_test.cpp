@@ -18,12 +18,12 @@ void Expect(bool value, const char* description) {
 
 void TestThemes() {
     Expect(ThemeName(Theme::Spacious) == "spacious" &&
-        ThemeName(Theme::Split) == "split" && ThemeName(Theme::Todo) == "todo", "stable theme names");
+        ThemeName(Theme::Split) == "split" && ThemeName(Theme::Todo) == "todo"&&ThemeName(Theme::Island)=="island", "stable theme names");
     Expect(ParseTheme("spacious") == Theme::Spacious &&
-        ParseTheme("split") == Theme::Split && ParseTheme("todo") == Theme::Todo, "parse supported themes");
+        ParseTheme("split") == Theme::Split && ParseTheme("todo") == Theme::Todo&&ParseTheme("island")==Theme::Island, "parse supported themes");
     Expect(!ParseTheme("") && !ParseTheme("Spacious") && !ParseTheme("split ") &&
         !ParseTheme("other"), "reject invalid theme names");
-    Expect(WeekStartsOn(Theme::Spacious) == 1 && WeekStartsOn(Theme::Split) == 0 && WeekStartsOn(Theme::Todo) == 0,
+    Expect(WeekStartsOn(Theme::Spacious) == 1 && WeekStartsOn(Theme::Split) == 0 && WeekStartsOn(Theme::Todo) == 0&&WeekStartsOn(Theme::Island)==1,
         "classic starts Monday and split starts Sunday");
     const auto invalid = static_cast<Theme>(-1);
     Expect(ThemeName(invalid).empty() && WeekStartsOn(invalid) == -1,

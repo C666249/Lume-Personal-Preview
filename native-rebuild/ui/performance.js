@@ -1,8 +1,12 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect} from './settings-frame.js';
+import {settingsFrame,settingsSelect,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
 import {t} from './localization.js';
 
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')]];
+const styles=()=>[['1',t('样式一','Style 1')],['2',t('样式二','Style 2')],['3',t('样式三','Style 3')]];
+// 样式二 and 样式三 are drawn in one colour; 样式一 keeps its own palette.
+const colorRow=(p,disabled)=>`<div data-performance-color${p.style==='1'?' hidden':''}>${settingsColor('performance-color',t('组件颜色','Component color'),p.color,disabled)}</div>`;
 export function performanceStatus(state) {
   if(state.performanceStatus==='saving')return '';
   if(state.performanceStatus==='loading')return t('正在读取设置...','Loading settings...');
@@ -27,8 +31,11 @@ export function performancePage(state,tab='settings') {
   const description=t('在桌面查看 CPU、GPU、内存与网络状态。','View CPU, GPU, memory and network status on your desktop.');
   const disabled=state.performanceStatus==='saving',p=state.performance;
   const body=tab==='settings'?
+    `<div class="setting-row"><label for="performance-style">${t('性能样式','Style')}</label>${settingsSelect('performance-style',t('性能样式','Style'),p.style||'1',styles(),disabled)}</div>`+
+    colorRow(p,disabled)+
     `<div class="setting-row"><label for="performance-material">${t('材质设置','Material')}</label>${settingsSelect('performance-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`+
-    `<div class="reset-row"><button class="reset" data-action="performance-reset" ${disabled?'disabled':''}>${t('恢复默认','Restore defaults')}</button></div>`:
+    glassSettingsSection('performance')+
+    `${settingsReset('performance-reset',disabled)}`:
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p><p>${t('启用后每秒更新。组件可拖动、调整大小或锁定；关闭后停止采样。暂时无法获取的数据以 -- 显示。','Updates once per second while enabled. Drag, resize or lock the widget. Sampling stops when disabled. Unavailable readings are shown as --.')}</p></div>`;
   return settingsFrame({title:t('性能','Performance'),description,tab,
     body,status:performanceStatus(state),
@@ -41,6 +48,9 @@ export function syncPerformanceControls(root,state) {
     button.setAttribute('aria-checked',String(state.performance.enabled));button.disabled=disabled;
   });
   syncSettingsSelect(root,'performance-material',state.performance.material,materials(),disabled);
+  syncSettingsSelect(root,'performance-style',state.performance.style||'1',styles(),disabled);
+  const color=root.querySelector('[data-performance-color]');if(color)color.hidden=state.performance.style==='1';
+  syncSettingsColor(root,'performance-color',state.performance.color,disabled);
   const reset=root.querySelector('[data-action="performance-reset"]');if(reset)reset.disabled=disabled;
   const status=root.querySelector('[data-settings-scope="performance"] .status');
   if(status) {

@@ -293,6 +293,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(!window||closing||!shown||!UseGlass()||lastFrame.pixels.empty())return false;
         LumeMaterialParameters parameters{};parameters.size=sizeof(parameters);parameters.owner=window;
         parameters.frosted=look==Material::Frosted;parameters.opticalProfile=look==Material::Frosted?1u:3u;
+        parameters.studioScope=lume::platform::windows::glass_scope::Dock; // Opened from the Dock: one glass with it.
         parameters.opacityEnabled=1;parameters.opacity=opacity;parameters.lightForeground=1;parameters.cornerRadius=kCornerRadius;
         RECT rect{};GetClientRect(window,&rect);
         parameters.contentEnabled=1;parameters.contentWidth=rect.right*96.f/Dpi();parameters.contentHeight=rect.bottom*96.f/Dpi();
@@ -481,7 +482,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Password(const std::string& ssid){
         if(passwordWindow)return;passwordSsid=ssid;
-        calendar::Preferences appearance;appearance.textColor.rgb=0xffffff;passwordSurface=std::make_unique<todo_ui::Surface>(Dpi(),appearance);
+        calendar::Preferences appearance;appearance.ActiveAppearance().textColor.rgb=0xffffff;passwordSurface=std::make_unique<todo_ui::Surface>(Dpi(),appearance);
         WNDCLASSEXW wc{sizeof(wc)};wc.hInstance=instance;wc.lpfnWndProc=PasswordProc;wc.lpszClassName=kPasswordClass;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS){passwordSurface.reset();return;}
         RECT bounds{};GetWindowRect(window,&bounds);const auto dpi=Dpi();const int width=MulDiv(332,dpi,96),height=MulDiv(186,dpi,96);

@@ -27,7 +27,7 @@ int Px(HWND hwnd, float dip) {
     const auto canvasDpi = static_cast<unsigned>(std::lround(static_cast<float>(GetDpiForWindow(hwnd)) * 1.2f));
     return static_cast<int>(std::lround(dip * static_cast<float>(canvasDpi) / 96.f));
 }
-LPARAM RowPoint(HWND hwnd) { return MAKELPARAM(Px(hwnd, 60), Px(hwnd, 54)); }
+LPARAM RowPoint(HWND hwnd) { return MAKELPARAM(Px(hwnd, 60), Px(hwnd, 68)); }
 // The desktop is never made the input desktop: fixture messages alone own hover.
 unsigned Pump(unsigned milliseconds, HWND subject, HWND reference = nullptr) {
     unsigned frames = 0;

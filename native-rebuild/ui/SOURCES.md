@@ -84,6 +84,17 @@ v1|clock|enabled|false
 v1|clock|style|welfare
 v1|clock|style|mond
 v1|clock|style|insideDream
+v1|clock|style|sevenSegment
+v1|clock|style|pixel
+v1|clock|style|simple
+v1|clock|style|largeDate
+v1|clock|style|analogClassic
+v1|clock|style|digitalCard
+v1|clock|style|analogMinimal
+v1|clock|style|analogSquare
+v1|clock|material|none
+v1|clock|material|liquid-glass
+v1|clock|material|frosted-glass
 v1|clock|reset
 v1|calendar|enabled|true
 v1|calendar|enabled|false

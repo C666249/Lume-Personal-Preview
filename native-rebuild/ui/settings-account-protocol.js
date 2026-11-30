@@ -23,7 +23,9 @@ export function validApplicationSettingsCommand(action, fields) {
   if (["interfaceScale","previewInterfaceScale"].includes(action))
     return exact(fields,["value"]) && Number.isInteger(fields.value) && fields.value>=50 && fields.value<=75;
   if (action === "language")
-    return exact(fields, ["value"]) && ["zh-CN", "en"].includes(fields.value);
+    return exact(fields, ["value"]) && ["zh-CN", "zh-TW", "en"].includes(fields.value);
+  if (action === "uiTheme")
+    return exact(fields, ["value"]) && ["dark-violet", "light-blue"].includes(fields.value);
   if (["balancedMode", "autostart"].includes(action))
     return exact(fields, ["value"]) && typeof fields.value === "boolean";
   return ["snapshot", "checkUpdate", "downloadUpdate", "installUpdate",
@@ -51,6 +53,7 @@ export function validAccountState(message) {
 export function validApplicationSettingsState(message) {
   const base = ["version", "type", "revision", "language", "balancedMode", "autostart", "busy",
     "error", "update"];
+  const hasTheme = Object.hasOwn(message || {}, "uiTheme");
   if (Object.hasOwn(message||{},"gamePrograms")) {
     if (!Array.isArray(message.gamePrograms)||message.gamePrograms.length>16||!message.gamePrograms.every(p=>text(p,2048)&&p.length>0))return false;
     base.push("gamePrograms");
@@ -61,12 +64,15 @@ export function validApplicationSettingsState(message) {
   const withScale=Object.hasOwn(message||{},'interfaceScale');
   const keys=withScale?[...base,'interfaceScale']:base;
   const pathKeys=withScale?[...withPaths,'interfaceScale']:withPaths;
-  if (!exact(message,pathKeys) && !exact(message,keys)) return false;
+  const shapes=[base,withPaths,keys,pathKeys];
+  const validShapes=hasTheme?shapes.map(shape=>[...shape,"uiTheme"]):shapes;
+  if (!validShapes.some(shape=>exact(message,shape))) return false;
   if (withScale && (!Number.isInteger(message.interfaceScale)||message.interfaceScale<50||message.interfaceScale>75))return false;
-  if (exact(message,pathKeys) &&
+  if (Object.hasOwn(message||{},"dataDirectory") &&
     !(text(message.dataDirectory, 260) && text(message.wallpaperDirectory, 260))) return false;
+  if (hasTheme && !["dark-violet","light-blue"].includes(message.uiTheme)) return false;
   if (message.version !== 1 || message.type !== "app-settings-state" || !integer(message.revision) ||
-    !["zh-CN", "en"].includes(message.language) ||
+    !["zh-CN", "zh-TW", "en"].includes(message.language) ||
     !["balancedMode", "autostart", "busy"].every((key) => typeof message[key] === "boolean") ||
     !errorCode(message.error)) return false;
   const update = message.update;

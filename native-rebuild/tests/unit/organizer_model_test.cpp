@@ -46,9 +46,9 @@ int main(){
     collection->enabled=false;collection->mode=Mode::Collapsed;collection->layout=Layout::List;collection->bounds=Bounds{20,20,420,392};
     collection->accent=Accent::Rose;
     Expect(Rename(*collection,u8"资料")==Change::Changed&&Reset(*collection)==Change::Changed,"reset original presentation");
-    Expect(collection->items.size()==3&&!collection->enabled&&!collection->bounds&&collection->mode==Mode::Expanded&&
-        collection->layout==Layout::Icons&&collection->accent==Accent::None,
-        "reset retains targets and explicit enabled state");
+    Expect(collection->items.size()==3&&!collection->enabled&&!collection->bounds&&collection->mode==Mode::Collapsed&&
+        collection->layout==Layout::List&&collection->accent==Accent::None,
+        "reset retains targets, enabled state and the selected display modes");
     Expect(RemoveItem(*collection,id(1))==Change::Changed&&collection->items.size()==2&&RemoveItem(*collection,id(1))==Change::Unchanged,
         "removal only changes in-memory reference list; domain has no filesystem delete capability");
     Expect(RemoveCollection(state,"default")==Change::Invalid,"default collection protected");
@@ -104,17 +104,34 @@ int main(){
     files.fail=false;Expect(store.Save("organizer.json",state)&&files.data["organizer.json.corrupt"]==before,"invalid primary is isolated before save");
     State decoded;
     {
-        auto scaled=state;scaled.collections.front().iconScale=120;scaled.collections.front().bounds=Bounds{0,0,120,216};
+        auto scaled=state;scaled.collections.front().iconScale=120;scaled.collections.front().iconSpacing=24;
+        scaled.collections.front().showNames=false;scaled.collections.front().bounds=Bounds{0,0,120,216};
         std::string text;Expect(Encode(scaled,text)&&Decode(text,decoded,key)&&decoded.collections.front().iconScale==120&&
-            decoded.collections.front().bounds->width==120,"icon scale and narrow geometry survive roundtrip");
+            decoded.collections.front().iconSpacing==24&&!decoded.collections.front().showNames&&
+            decoded.collections.front().bounds->width==120,"icon settings and narrow geometry survive roundtrip");
         auto invalid=nlohmann::json::parse(text);
         for(const auto& scale:{nlohmann::json(49),nlohmann::json(151),nlohmann::json(90.5),nlohmann::json("100")}){
             invalid["collections"][0]["iconScale"]=scale;Expect(!Decode(invalid.dump(),decoded,key),"invalid icon scale rejected");
         }
         auto legacy=nlohmann::json::parse(encoded);legacy["collections"][0].erase("iconScale");
         Expect(Decode(legacy.dump(),decoded,key)&&decoded.collections.front().iconScale==100,"legacy state defaults to original icon size");
+        legacy["collections"][0].erase("iconSpacing");legacy["collections"][0].erase("showNames");
+        Expect(Decode(legacy.dump(),decoded,key)&&decoded.collections.front().iconSpacing==DefaultIconSpacing&&
+            decoded.collections.front().showNames,"legacy state defaults to standard spacing and visible names");
+        for(const auto& spacing:{nlohmann::json(-1),nlohmann::json(25),nlohmann::json(8.5),nlohmann::json("8")}){
+            auto invalidSpacing=nlohmann::json::parse(text);invalidSpacing["collections"][0]["iconSpacing"]=spacing;
+            Expect(!Decode(invalidSpacing.dump(),decoded,key),"invalid icon spacing rejected");
+        }
+        for(const auto& showNames:{nlohmann::json(1),nlohmann::json("true"),nlohmann::json(nullptr)}){
+            auto invalidNames=nlohmann::json::parse(text);invalidNames["collections"][0]["showNames"]=showNames;
+            Expect(!Decode(invalidNames.dump(),decoded,key),"invalid icon name visibility rejected");
+        }
         invalid["collections"][0]["iconScale"]=150;Expect(Decode(invalid.dump(),decoded,key)&&decoded.collections.front().iconScale==120,"old larger icons migrate to new maximum");
-        Expect(Reset(scaled.collections.front())==Change::Changed&&scaled.collections.front().iconScale==70,"reset restores icon size");
+        scaled.collections.front().mode=Mode::Collapsed;scaled.collections.front().layout=Layout::List;
+        Expect(Reset(scaled.collections.front())==Change::Changed&&scaled.collections.front().iconScale==70&&
+            scaled.collections.front().iconSpacing==DefaultIconSpacing&&scaled.collections.front().showNames&&
+            scaled.collections.front().mode==Mode::Collapsed&&scaled.collections.front().layout==Layout::List,
+            "reset restores icon settings while retaining the current display modes");
     }
     {
         const auto legacy=nlohmann::json::parse(encoded);
@@ -184,7 +201,7 @@ int main(){
             CreateCollection(groups,id(202),u8"游戏",Bounds{700,100,420,392})==Change::Changed,"create three boxes");
         Find(groups,id(202))->items.push_back({id(301),"C:\\Games\\a.lnk","a",ItemKind::Shortcut});
         Find(groups,"default")->items.push_back({id(302),"C:\\Docs\\b.txt","b.txt",ItemKind::File});
-        Find(groups,id(201))->iconScale=73;
+        Find(groups,id(201))->iconScale=73;Find(groups,id(201))->iconSpacing=17;Find(groups,id(201))->showNames=false;
         Find(groups,"default")->accent=Accent::Blue;Find(groups,id(201))->accent=Accent::Green;
         Find(groups,id(202))->accent=Accent::Purple;
         const std::map<std::string,Accent> ownAccents{{"default",Accent::Blue},{id(201),Accent::Green},{id(202),Accent::Purple}};
@@ -193,7 +210,9 @@ int main(){
                 if(const auto* tab=Find(value,tabId);tab&&tab->accent!=accent)return false;
             return true;
         };
-        Expect(MergeGroup(groups,id(202),id(201))==Change::Changed&&Find(groups,id(202))->iconScale==73,"merge inherits host icon size");
+        Expect(MergeGroup(groups,id(202),id(201))==Change::Changed&&Find(groups,id(202))->iconScale==73&&
+            Find(groups,id(202))->iconSpacing==17&&!Find(groups,id(202))->showNames,
+            "merge inherits host icon settings");
         Expect(Find(groups,id(202))->parent==id(201)&&!Find(groups,id(202))->bounds&&Find(groups,id(201))->active==id(202),
             "merged box becomes the active tab and drops its window bounds");
         Expect(Valid(groups,key),"grouped state stays valid");
@@ -230,7 +249,8 @@ int main(){
             Expect(order.size()==3&&order[1]->id==id(201)&&order[2]->id==id(202),"front tab becomes the host, others follow");
             Expect(Find(moved,"default")->bounds&&Find(moved,"default")->bounds->x==window.x&&!Find(moved,id(201))->bounds,
                 "the new host inherits the window");
-            Expect(Find(moved,"default")->iconScale==73,"promoted tab inherits host icon size");
+            Expect(Find(moved,"default")->iconScale==73&&Find(moved,"default")->iconSpacing==17&&
+                !Find(moved,"default")->showNames,"promoted tab inherits host icon settings");
             Expect(ActiveTab(moved,"default")->id==id(202)&&Valid(moved,key),"the visible tab is kept");
             Expect(MoveTab(moved,id(202),0)==Change::Changed&&ActiveTab(moved,id(202))->id==id(202)&&Valid(moved,key),
                 "moving the visible tab to the front keeps it visible");
@@ -282,7 +302,7 @@ int main(){
             "promoting default after host deletion preserves the module switch");
     }
     {
-        auto desktop=DesktopDefaults();
+        auto desktop=DesktopDefaults();desktop.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         Expect(desktop.collections.size()==2&&desktop.collections[0].title==u8"桌面"&&desktop.collections[1].title==u8"文件"&&
             desktop.collections[0].parent.empty()&&desktop.collections[1].parent=="default"&&
             desktop.collections[0].iconScale==70&&desktop.collections[1].iconScale==70,"one default window with Desktop and Files tabs uses 70 percent icons");
@@ -312,7 +332,7 @@ int main(){
         source.entries.clear();SyncDesktop(desktop,source,key);
         Expect(Find(desktop,"default")->items.empty()&&Find(desktop,filesId)->items.size()==1&&Find(desktop,filesId)->items[0].path=="D:\\manual.txt",
             "manual files outside Desktop survive automatic cleanup");
-        auto legacy=Defaults();legacy.collections[0].iconScale=81;legacy.collections[0].items={{id(909),"C:\\Desktop\\Folder","Folder",ItemKind::Folder}};
+        auto legacy=Defaults();legacy.collections[0].iconScale=81;legacy.collections[0].items={{id(909),"C:\\Desktop\\Folder","Folder",ItemKind::Folder}};legacy.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         Expect(EnsureDesktopCollections(legacy)&&legacy.collections.size()==2&&legacy.collections[0].iconScale==81&&
             Host(legacy,legacy.collections[1].id)->id=="default","upgrade adds Files as a tab and preserves saved icon size");
         DesktopSnapshot classify{{{{id(910),"C:\\Desktop\\Folder",{},ItemKind::Folder},false}},true};
@@ -336,7 +356,7 @@ int main(){
         // An icon the user takes out (删除图标, or dragged onto the desktop)
         // stays out while it is on the desktop; it may come back only when the
         // user puts it back, or after it left the desktop and returned.
-        auto desktop=DesktopDefaults();const auto filesId=desktop.collections[1].id;
+        auto desktop=DesktopDefaults();const auto filesId=desktop.collections[1].id;desktop.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         DesktopSnapshot source;source.complete=true;
         source.entries={{{id(1201),"C:\\Desktop\\a.txt",{},ItemKind::File},false},
             {{id(1202),"C:\\Desktop\\b.txt",{},ItemKind::File},false}};
@@ -365,7 +385,7 @@ int main(){
             "removing from a manual collection records nothing");
         // Moved to a custom tab: shown there only, never added to 文件 again;
         // deleting it there keeps it out of every tab.
-        auto custom=DesktopDefaults();const auto customFiles=custom.collections[1].id;
+        auto custom=DesktopDefaults();const auto customFiles=custom.collections[1].id;custom.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         SyncDesktop(custom,source,key);
         Expect(CreateCollection(custom,id(1300),u8"工作")==Change::Changed,"custom collection");
         const auto moved=Find(custom,customFiles)->items[0].id;
@@ -379,7 +399,7 @@ int main(){
             "an icon deleted from a custom tab does not come back");
         // Deleting the 文件 tab: it is not recreated and its entries are not
         // collected again, also after a restart, until the organizer is reset.
-        auto retire=DesktopDefaults();const auto retiredFiles=retire.collections[1].id;
+        auto retire=DesktopDefaults();const auto retiredFiles=retire.collections[1].id;retire.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         SyncDesktop(retire,source,key);
         Expect(DeleteTab(retire,retiredFiles)==Change::Changed&&retire.filesRetired,"delete the 文件 tab");
         for(int scan=0;scan<3;++scan){SyncDesktop(retire,source,key);EnsureDesktopCollections(retire);}
@@ -397,10 +417,65 @@ int main(){
         Expect(!Valid(invalid,key),"only desktop collections may hold dismissals");
     }
     {
+        // New desktop entries get a collection of their own (State::newEntries).
+        const std::string inboxId="11111111-1111-4111-8111-111111111111",secondId="22222222-2222-4222-8222-222222222222";
+        auto fresh=DesktopDefaults();const auto filesId=fresh.collections[1].id;
+        Expect(fresh.newEntries.enabled&&!fresh.newEntries.seeded,"collecting new entries is on by default and not yet started");
+        DesktopSnapshot source;source.complete=true;
+        source.entries={{{id(951),"C:\\Desktop\\app.lnk",{},ItemKind::Shortcut},true},{{id(952),"C:\\Desktop\\old.txt",{},ItemKind::File},false}};
+        auto result=SyncDesktop(fresh,source,key,inboxId);
+        Expect(result.changed&&fresh.newEntries.seeded&&fresh.collections.size()==2&&Find(fresh,"default")->items.size()==1&&
+            Find(fresh,filesId)->items.size()==1,"the first scan is the starting point: what is there goes to the desktop tabs");
+        Expect(!SyncDesktop(fresh,source,key,inboxId).changed,"an unchanged desktop changes nothing");
+        source.entries.push_back({{id(953),"C:\\Desktop\\new.txt",{},ItemKind::File},false});
+        source.entries.push_back({{id(954),"C:\\Desktop\\New Folder",{},ItemKind::Folder},false});
+        result=SyncDesktop(fresh,source,key,inboxId);
+        const auto* inbox=Find(fresh,inboxId);
+        Expect(result.changed&&!result.limited&&inbox&&inbox->title==NewEntriesTitle&&inbox->items.size()==2&&inbox->items[0].desktop&&
+            Find(fresh,filesId)->items.size()==1&&fresh.newEntries.collection==inboxId,"what appears later goes into a new collection");
+        std::string text;State reopened;
+        Expect(Encode(fresh,text)&&Decode(text,reopened,key)&&reopened.newEntries.seeded&&reopened.newEntries.collection==inboxId&&
+            Valid(reopened,key),"the starting point and the collection survive a restart");
+        source.entries.push_back({{id(955),"C:\\Desktop\\third.txt",{},ItemKind::File},false});
+        result=SyncDesktop(fresh,source,key,secondId);
+        Expect(result.changed&&!Find(fresh,secondId)&&Find(fresh,inboxId)->items.size()==3,"the same collection takes the next one; no second collection");
+        // Moved to another collection by the user: it stays there only.
+        const auto movedId=Find(fresh,inboxId)->items[0].id;
+        Expect(MoveItems(fresh,inboxId,filesId,{movedId},key)==Change::Changed,"move a new entry to another collection");
+        Expect(!SyncDesktop(fresh,source,key,secondId).changed&&Find(fresh,inboxId)->items.size()==2&&Find(fresh,filesId)->items.size()==2,
+            "an entry moved to another collection does not come back");
+        // Taken out by the user: remembered, not collected again.
+        const auto removedId=Find(fresh,inboxId)->items[0].id;
+        Expect(RemoveItem(fresh,inboxId,removedId)==Change::Changed,"remove a new entry");
+        SyncDesktop(fresh,source,key,secondId);
+        Expect(Find(fresh,inboxId)->items.size()==1,"an entry taken out does not come back");
+        // Its file deleted from the desktop: the reference goes too.
+        source.entries.pop_back();
+        Expect(SyncDesktop(fresh,source,key,secondId).changed&&Find(fresh,inboxId)->items.empty(),"a deleted file leaves the collection");
+        // Closed: it opens again for the next new entry. Deleted: a new one is made.
+        Find(fresh,inboxId)->enabled=false;
+        source.entries.push_back({{id(956),"C:\\Desktop\\fourth.txt",{},ItemKind::File},false});
+        SyncDesktop(fresh,source,key,secondId);
+        Expect(Find(fresh,inboxId)->enabled&&Find(fresh,inboxId)->items.size()==1&&!Find(fresh,secondId),"a closed collection opens again");
+        Expect(DeleteTab(fresh,inboxId)==Change::Changed,"delete the collection");
+        source.entries.push_back({{id(957),"C:\\Desktop\\fifth.txt",{},ItemKind::File},false});
+        SyncDesktop(fresh,source,key,secondId);
+        Expect(Find(fresh,secondId)&&Find(fresh,secondId)->items.size()==1&&Find(fresh,secondId)->items[0].path=="C:\\Desktop\\fifth.txt",
+            "after the collection was deleted a new one is made, for what is new since");
+        // Switched off: back to the desktop tabs. Switched on again: a new starting point.
+        fresh.newEntries.enabled=false;
+        source.entries.push_back({{id(958),"C:\\Desktop\\sixth.txt",{},ItemKind::File},false});
+        SyncDesktop(fresh,source,key,secondId);
+        Expect(!fresh.newEntries.seeded&&Find(fresh,secondId)->items.size()==1&&
+            std::any_of(Find(fresh,filesId)->items.begin(),Find(fresh,filesId)->items.end(),[](const Item& item){return item.path=="C:\\Desktop\\sixth.txt";}),
+            "with the switch off new entries go to the desktop tabs");
+        Expect(Valid(fresh,key),"the state stays valid");
+    }
+    {
         DesktopSnapshot source;source.complete=true;
         for(unsigned i=0;i<400;++i)source.entries.push_back({{id(10000+i),
             "C:\\Desktop\\dismiss"+std::to_string(i)+".txt",{},ItemKind::File},false});
-        auto desktop=DesktopDefaults();const auto filesId=desktop.collections[1].id;
+        auto desktop=DesktopDefaults();const auto filesId=desktop.collections[1].id;desktop.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         Expect(SyncDesktop(desktop,source,key).changed,"large dismissal fixture is collected");
         for(unsigned i=0;i<300;++i)
             Expect(RemoveItem(*Find(desktop,filesId),id(10000+i))==Change::Changed,"remove more than 240 automatic references");
@@ -411,7 +486,7 @@ int main(){
         Expect(reopened.state==LoadState::Loaded&&Find(reopened.value,filesId)->dismissed.size()==300&&
             !SyncDesktop(reopened.value,source,key).changed&&Find(reopened.value,filesId)->items.size()==100,
             "all dismissed desktop references stay out after restart and synchronization");
-        auto indirect=DesktopDefaults();
+        auto indirect=DesktopDefaults();indirect.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
         for(unsigned i=0;i<300;++i)DismissDesktopPath(indirect,source.entries[i].item.path);
         const auto synchronized=SyncDesktop(indirect,source,key);
         Expect(synchronized.changed&&!synchronized.limited&&indirect.collections[0].dismissed.size()==300&&

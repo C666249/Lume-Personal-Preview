@@ -15,7 +15,8 @@ public:
     virtual bool IsRunning() const = 0;
     virtual void Shutdown() = 0;
 };
-enum class ActionType { Enable, SelectTheme, Material, TextColor, HighlightColor, Lock, Bounds, Reset, BoardView, PanelColor };
+// Create asks for another calendar; the session answers it, not the controller.
+enum class ActionType { Enable, SelectTheme, Material, TextColor, HighlightColor, Lock, Bounds, Reset, BoardView, PanelColor, Create };
 struct Action {
     ActionType type;
     int value = 0;

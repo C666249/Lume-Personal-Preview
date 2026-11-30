@@ -142,6 +142,53 @@ void Pump(DWORD ms) {
         Sleep(2);
     } while (GetTickCount64() < end);
 }
+void ToggleLatencyProbe(bool animation = false) {
+    using namespace lume;
+    Check(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)), "initialize toggle fixture COM");
+    Files files;
+    dock::Preferences prefs;
+    prefs.transparent = true;
+    prefs.animation = animation;
+    prefs.lumeVisible = false;
+    prefs.showRunning = false;
+    wchar_t windows[MAX_PATH]{};
+    Check(GetWindowsDirectoryW(windows, MAX_PATH) != 0, "locate Windows fixture icons");
+    const auto root = std::filesystem::path(windows);
+    for (const auto& relative : {L"explorer.exe", L"System32\\notepad.exe", L"System32\\Taskmgr.exe"})
+        prefs.pinned.push_back((root / relative).u8string());
+    Check(dock::Encode(prefs, files.values["toggle-latency.json"]), "encode toggle fixture preferences");
+    DockSession session(GetModuleHandleW(nullptr), {"toggle-latency.json", true}, {}, {}, {}, [] { return false; }, &files);
+    Check(session.Restore() && !session.Running(), "restore disabled toggle fixture");
+    for (unsigned cycle = 0; cycle < 4; ++cycle) {
+        const auto start = platform::windows::ui_stall::Now();
+        const auto response = session.HandlePage(PageCommand::DockEnable);
+        const auto enabledMs = platform::windows::ui_stall::Now() - start;
+        Check(response && session.Running(), "enable real native Dock");
+        const auto initial = nlohmann::json::parse(*response);
+        if (cycle) Check(initial.value("missingIcons", 0u) == 0,
+                         "reenabled Dock paints its pinned icons in the first native frame");
+        const auto deadline = GetTickCount64() + 5000;
+        auto state = initial;
+        while (state.value("missingIcons", 0u) && GetTickCount64() < deadline) {
+            Pump(5);
+            state = nlohmann::json::parse(session.State());
+        }
+        Check(state.value("missingIcons", 0u) == 0, "fixture icons complete before deadline");
+        const auto readyMs = platform::windows::ui_stall::Now() - start;
+        const auto stop = platform::windows::ui_stall::Now();
+        const auto disabled = session.HandlePage(PageCommand::DockDisable);
+        const auto disabledMs = platform::windows::ui_stall::Now() - stop;
+        Check(disabled && !session.Running(), "disable real native Dock");
+        Check(nlohmann::json::parse(session.State()).value("iconCachePaths", 0u) >= prefs.pinned.size(),
+              "disable retains completed bounded icon cache without a worker");
+        std::printf("dock-toggle animation=%u cycle=%u enable_ms=%.2f ready_ms=%.2f disable_ms=%.2f first_missing=%u cache=%u\n",
+                    animation, cycle, enabledMs, readyMs, disabledMs, initial.value("missingIcons", 0u),
+                    nlohmann::json::parse(session.State()).value("iconCachePaths", 0u));
+        Pump(20);
+    }
+    session.Shutdown();
+    CoUninitialize();
+}
 void Drag(HWND window, LPARAM from, LPARAM to) {
     SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, from);
     for (int i = 1; i <= 24; ++i) {
@@ -266,10 +313,11 @@ void RunningAreaScenario() {
           "disabled running area survives session destruction and reopening");
     const auto reset = reopened.HandlePage(PageCommand::DockReset);
     Check(reset.has_value() && nlohmann::json::parse(*reset).value("saved", false) &&
-          reopened.Snapshot().animationDuration == 400 && !reopened.Snapshot().runningPreview && reopened.Snapshot().showRunning && reopened.Snapshot().pinned == prefs.pinned && reopened.Snapshot().controlCenter,
-          "restore defaults enables the running area and preserves fixed apps and control center");
-    Check(nlohmann::json::parse(files.values["running-area.json"]).value("showRunning", false),
-          "restore defaults persists the enabled running area");
+          reopened.Snapshot().animationDuration == 400 && reopened.Snapshot().runningPreview && reopened.Snapshot().showRunning && reopened.Snapshot().pinned == prefs.pinned && reopened.Snapshot().controlCenter,
+          "restore defaults enables the running area and preserves previews, fixed apps and control center");
+    const auto resetPreferences=nlohmann::json::parse(files.values["running-area.json"]);
+    Check(resetPreferences.value("showRunning", false)&&resetPreferences.value("runningPreview", false),
+          "restore defaults persists the enabled running area and selected preview layout");
     Check(managerActivations == 0, "configuration changes never launch or activate an application");
     reopened.Shutdown();
 }
@@ -772,6 +820,16 @@ void DragGhostProbe() {
 int wmain(int argc, wchar_t** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (argc > 1 && wcscmp(argv[1], L"--toggle-latency-scenario") == 0) {
+        ToggleLatencyProbe();
+        std::puts("PASS isolated real Dock repeated toggle latency and first-frame icons");
+        return 0;
+    }
+    if (argc > 1 && wcscmp(argv[1], L"--toggle-animation-latency-scenario") == 0) {
+        ToggleLatencyProbe(true);
+        std::puts("PASS isolated animated Dock repeated toggle latency and first-frame icons");
+        return 0;
+    }
     if (argc > 1 && wcscmp(argv[1], L"--preview") == 0) { PopupProbe(true); return 0; }
     if (argc > 1 && wcscmp(argv[1], L"--drag-diagnostics-scenario") == 0) {
         DragGhostProbe();
@@ -788,7 +846,11 @@ int wmain(int argc, wchar_t** argv) {
     Check(desktop != nullptr, "create isolated desktop");
     wchar_t executable[32768]{}; GetModuleFileNameW(nullptr, executable, 32768);
     const bool diagnosticOnly = argc > 1 && wcscmp(argv[1], L"--drag-diagnostics") == 0;
-    auto command = std::wstring(L"\"") + executable + (diagnosticOnly ? L"\" --drag-diagnostics-scenario" : L"\" --scenario");
+    const bool toggleOnly = argc > 1 && wcscmp(argv[1], L"--toggle-latency") == 0;
+    const bool animationToggleOnly = argc > 1 && wcscmp(argv[1], L"--toggle-animation-latency") == 0;
+    auto command = std::wstring(L"\"") + executable + (animationToggleOnly ? L"\" --toggle-animation-latency-scenario" :
+        toggleOnly ? L"\" --toggle-latency-scenario" :
+        diagnosticOnly ? L"\" --drag-diagnostics-scenario" : L"\" --scenario");
     auto location = std::wstring(L"WinSta0\\") + name;
     STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.lpDesktop = location.data();
     startup.dwFlags = STARTF_USESTDHANDLES;

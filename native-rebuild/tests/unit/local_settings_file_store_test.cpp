@@ -18,7 +18,7 @@ int main() {
     lume::settings::JsonSettingsCodec codec;
     lume::settings::SettingsStore store(files, codec);
     lume::settings::SettingsSnapshot value;
-    for (const auto* style : {"mond", "insideDream", "welfare"}) {
+    for (const auto* style : {"mond", "insideDream", "welfare", "sevenSegment", "pixel", "simple", "largeDate"}) {
         value.clock.style = style;
         value.clock.enabled = !value.clock.enabled;
         Expect(store.Save(path, value), "repeated atomic saves succeed on a Unicode path");

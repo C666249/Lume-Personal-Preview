@@ -314,6 +314,25 @@ int Scenario() {
     Check(desktop_level::Above(dock.BarHandle(),host)&&GetWindow(dock.Handle(),GW_HWNDNEXT)==dock.BarHandle(),
           "navigation sink cannot move Dock below desktop or split its pair");
     DestroyWindow(sink);
+    // What a navigating folder window does on a real desktop (probe of
+    // 2026-11-30): for 20-35 ms a sink is a hidden top-level window at the top
+    // of the z-order and parents a SHELLDLL_DefView. Taken for the desktop
+    // host, it lifted the Dock above every application until it went away.
+    HWND navigating=Window(L"CtrlNotifySink",{268,0,1172,429});
+    HWND navigatingView=Window(L"SHELLDLL_DefView",{0,0,1,1},WS_CHILD,navigating);
+    HWND aboveApp=GetWindow(app,GW_HWNDPREV);
+    while(aboveApp&&(GetWindowLongPtrW(aboveApp,GWL_EXSTYLE)&WS_EX_TOPMOST))aboveApp=GetWindow(aboveApp,GW_HWNDPREV);
+    SetWindowPos(navigating,aboveApp?aboveApp:HWND_TOP,0,0,0,0,flags);
+    Check(!IsWindowVisible(navigating),"navigating folder sink is hidden");
+    Check(desktop_level::Above(navigating,app),"navigating folder sink is above the application");
+    Check(FindWindowExW(navigating,nullptr,L"SHELLDLL_DefView",nullptr)==navigatingView,
+          "navigating folder sink parents an icon view");
+    Check(desktop_level::Host()==host,"a navigating folder window's sink is not the desktop host");
+    SendMessageW(dock.Handle(),DockDesktopLayer::Message,0,0);
+    BelowApplication(dock,app,"navigating folder sink cannot lift the Dock above the application");
+    Check(desktop_level::Above(dock.BarHandle(),host)&&GetWindow(dock.Handle(),GW_HWNDNEXT)==dock.BarHandle(),
+          "navigating folder sink cannot move Dock below desktop or split its pair");
+    DestroyWindow(navigating);
 
     Check(WaitFor([&] { return Surface(dock.BarHandle()) != nullptr; }, 3000), "real asynchronous glass surface exists on test desktop");
     unsigned materialSamples = 0, visibleMaterialSamples = 0;

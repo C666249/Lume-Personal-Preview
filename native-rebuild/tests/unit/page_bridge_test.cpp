@@ -67,6 +67,15 @@ void TestExactVersionedCommands() {
         const auto next=lume::ui::MinimizePreferencesForPage(command,{});
         Expect(next&&next->unhideDurationMs==duration&&next->durationMs==450,"unhide and animation durations remain independent");
     }
+    lume::minimize_animation::Preferences animation;
+    animation.enabled=true;
+    animation.engine=lume::minimize_animation::Engine::Classic;
+    animation.durationMs=780;
+    animation.restore=false;
+    const auto animationReset=lume::ui::MinimizePreferencesForPage(ParsePageCommand(L"v1|minimize|reset"),animation);
+    Expect(animationReset&&animationReset->enabled&&animationReset->engine==animation.engine&&
+           animationReset->durationMs==450&&animationReset->restore,
+           "animation reset keeps the selected engine and restores its parameters");
     const auto taskbar=lume::ui::TaskbarPreferencesForPage(ParsePageCommand(L"v1|taskbar|transparent|false"),{});
     Expect(taskbar&&!taskbar->transparentTaskbar&&!taskbar->autoHideTaskbar&&!taskbar->enabled,
            "taskbar appearance setting does not implicitly enable the module or alter auto-hide");
@@ -103,7 +112,7 @@ void TestExactVersionedCommands() {
         L"v1|calendar|enabled|true", L"v1|calendar|enabled|false",
         L"v1|calendar|theme|spacious", L"v1|calendar|theme|split",
         L"v1|calendar|material|liquid-glass", L"v1|calendar|material|frosted-glass",
-        L"v1|calendar|textColor", L"v1|calendar|highlightColor", L"v1|calendar|reset",
+        L"v1|calendar|textColor", L"v1|calendar|highlightColor", L"v1|calendar|panelColor", L"v1|calendar|reset",
     };
     for (const auto message : calendarCommands) {
         Expect(ParsePageCommand(message) != PageCommand::Invalid, "calendar exact allowlist accepts command");
@@ -146,7 +155,21 @@ void TestExactVersionedCommands() {
         L"v1|dynamicIsland|hoverDelayMs|0100",L"v1|dynamicIsland|hoverDelayMs|100.0",L"v1|dynamicIsland|hoverDelayMs|+100",
         L"v1|dynamicIsland|hoverDelayMs|-100",L"v1|dynamicIsland|animationSpeed|Slow",L"v1|dynamicIsland|bounce|large"})
         Expect(ParsePageCommand(message)==PageCommand::Invalid,"invalid island animation preferences rejected");
-    for (auto message : {L"v1|calendar|theme|Split", L"v1|calendar|enabled|TRUE", L"v1|Calendar|reset", L"v1|calendar|textcolor", L"v1|calendar|textColor|#ffffff", L"v1|calendar|material|Frosted-glass", L"v1|calendar|theme|unknown"})
+    Expect(lume::ui::ParsePageJson(L"\"v1|dynamicIsland|autoPopupEnabled|true\"")==PageCommand::IslandAutoPopupOn &&
+           lume::ui::ParsePageJson(L"\"v1|dynamicIsland|autoPopupEnabled|false\"")==PageCommand::IslandAutoPopupOff,
+           "automatic popup accepts both exact boolean commands from WebView JSON");
+    for(const auto* message:{L"v1|dynamicIsland|autoPopupEnabled",L"v1|dynamicIsland|autoPopupEnabled|0",
+        L"v1|dynamicIsland|autoPopupEnabled|False",L"v1|dynamicIsland|autoPopupEnabled|true|extra"})
+        Expect(ParsePageCommand(message)==PageCommand::Invalid,"automatic popup rejects noncanonical commands");
+    Expect(ParsePageCommand(L"v1|organizer|iconSpacing|0")==PageCommand::OrganizerIconSpacingFirst&&
+           ParsePageCommand(L"v1|organizer|iconSpacing|24")==PageCommand::OrganizerIconSpacingLast&&
+           ParsePageCommand(L"v1|organizer|showNames|true")==PageCommand::OrganizerShowNamesOn&&
+           ParsePageCommand(L"v1|organizer|showNames|false")==PageCommand::OrganizerShowNamesOff,
+           "organizer spacing and name visibility commands map to their native settings");
+    for(const auto* message:{L"v1|organizer|iconSpacing|-1",L"v1|organizer|iconSpacing|25",
+        L"v1|organizer|iconSpacing|08",L"v1|organizer|showNames|1",L"v1|organizer|showNames|False"})
+        Expect(ParsePageCommand(message)==PageCommand::Invalid,"invalid organizer appearance commands are rejected");
+    for (auto message : {L"v1|calendar|theme|Split", L"v1|calendar|enabled|TRUE", L"v1|Calendar|reset", L"v1|calendar|textcolor", L"v1|calendar|textColor|#ffffff", L"v1|calendar|panelcolor", L"v1|calendar|panelColor|#ffffff", L"v1|calendar|material|Frosted-glass", L"v1|calendar|theme|unknown"})
         Expect(ParsePageCommand(message) == PageCommand::Invalid, "calendar unknown spelling rejected");
     struct Case { std::wstring_view message; PageCommand command; };
     const Case cases[] = {
@@ -165,6 +188,15 @@ void TestExactVersionedCommands() {
         {L"v1|clock|style|welfare", PageCommand::ClockWelfare},
         {L"v1|clock|style|mond", PageCommand::ClockMond},
         {L"v1|clock|style|insideDream", PageCommand::ClockInsideDream},
+        {L"v1|clock|style|simple", PageCommand::ClockSimple},
+        {L"v1|clock|style|largeDate", PageCommand::ClockLargeDate},
+        {L"v1|clock|style|analogClassic", PageCommand::ClockAnalogClassic},
+        {L"v1|clock|style|digitalCard", PageCommand::ClockDigitalCard},
+        {L"v1|clock|style|analogMinimal", PageCommand::ClockAnalogMinimal},
+        {L"v1|clock|style|analogSquare", PageCommand::ClockAnalogSquare},
+        {L"v1|clock|material|none", PageCommand::ClockMaterialNone},
+        {L"v1|clock|material|liquid-glass", PageCommand::ClockMaterialLiquid},
+        {L"v1|clock|material|frosted-glass", PageCommand::ClockMaterialFrosted},
         {L"v1|clock|reset", PageCommand::ClockReset},
     };
     for (const auto& item : cases) {

@@ -12,6 +12,8 @@ public:
     bool Open(HINSTANCE,HWND owner,CalendarRect screenRect,unsigned dpi,const calendar::Preferences&,calendar::Date selected,calendar::Date today,std::function<void(int,int)> select,std::function<void(bool)> closed,bool materialReady=false);
     void Close(bool restoreFocus=false);
     void SetMaterialReady(bool ready);
+    // Before Open: the picker reaches past its calendar and paints its own panel.
+    void SetOpaque(bool opaque) { opaque_=opaque; }
     HWND Handle() const { return window_; }
     bool IsOpen() const { return window_!=nullptr; }
     int DraftYear() const { return view_.year; }
@@ -27,7 +29,7 @@ private:
     int Hit(float,float) const;
     HWND window_=nullptr,owner_=nullptr;
     unsigned dpi_=96;
-    float width_=304,height_=231;
+    float width_=304,height_=231;bool opaque_=false;
     calendar::Preferences preferences_;
     CalendarPickerRenderState view_;
     std::unique_ptr<CalendarRenderer> renderer_;

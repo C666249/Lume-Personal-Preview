@@ -8,7 +8,7 @@ import {spectrumPage,spectrumStatus} from '../spectrum.js';
 
 const message=(fields={})=>({version:1,type:'spectrum-state',enabled:false,running:false,locked:false,
   material:'none',materialStatus:'inactive',loadStatus:'fresh',error:'',width:880,height:120,
-  result:'snapshot',saved:false,style:'pulse',scale:100,pulse:{barWidth:8,barGap:2},blocks:{barWidth:9,barGap:1},waves:{barWidth:5,barGap:1},...fields});
+  result:'snapshot',saved:false,style:'pulse',scale:100,pulse:{barWidth:8,barGap:2},blocks:{barWidth:9,barGap:1},waves:{barWidth:5,barGap:1},color:'#ffffff',instance:1,instances:1,...fields});
 
 test('the spectrum widget sits right after music',()=>{
   const ids=widgets.filter(item=>!item.hidden).map(item=>item.id);
@@ -27,7 +27,7 @@ test('spectrum state carries the blocks style settings',()=>{
     {width:199},{height:59},{width:2641},{extra:true},{error:'other'}])
     assert.equal(validHostMessage(message(fields)),false,JSON.stringify(fields));
   const state=reduce(initialState(),{type:'host',message:message({enabled:true,running:true,style:'blocks',scale:150,blocks:{barWidth:12,barGap:3},result:'applied',saved:true,loadStatus:'loaded'})});
-  assert.deepEqual(state.spectrum,{enabled:true,running:true,locked:false,width:880,height:120,style:'blocks',scale:150,
+  assert.deepEqual(state.spectrum,{enabled:true,running:true,locked:false,width:880,height:120,style:'blocks',scale:150,color:'#ffffff',instance:1,instances:1,
     pulse:{barWidth:8,barGap:2},blocks:{barWidth:12,barGap:3},waves:{barWidth:5,barGap:1}});
   assert.equal(state.spectrumStatus,'saved');
   const failed=reduce(initialState(),{type:'host',message:message({error:'runtime'})});

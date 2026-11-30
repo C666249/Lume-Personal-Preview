@@ -15,7 +15,7 @@ export const viewports=[
 ];
 export const components=[
   {scope:'clock',controls:['clock-style']},
-  {scope:'calendar',controls:['calendar-theme','calendar-material','calendar-textColor','calendar-highlightColor']},
+  {scope:'calendar',controls:['calendar-theme','calendar-material','calendar-panelColor','calendar-textColor','calendar-highlightColor']},
   {scope:'weather',controls:['weather-material']},
   {scope:'almanac',controls:['almanac-material']},
   {scope:'performance',controls:['performance-material']},
@@ -87,7 +87,7 @@ function installNativeFixture({messages,initial}) {
     receive(message);
   };
   window.componentFixture={
-    commands,received,unexpected,ready:false,
+    commands,received,unexpected,receive,ready:false,
     prepare(scope,value=false) {
       pending.delete(scope);
       enabled[scope]=value;
@@ -126,15 +126,15 @@ function installNativeFixture({messages,initial}) {
   }};
 }
 
-export async function createBrowserHarness(outputDirectory) {
+export async function createBrowserHarness(outputDirectory,uiDirectory=process.env.LUME_UI_PAYLOAD_ROOT||ui) {
   const output=outputDirectory||path.resolve(ui,'../../build-artifacts/native-rebuild/component-settings-20260930/browser');
   await mkdir(output,{recursive:true});
   const server=createServer(async(request,response)=>{
     try {
       const pathname=decodeURIComponent(new URL(request.url,'http://127.0.0.1').pathname);
       if(pathname==='/favicon.ico') {response.writeHead(204).end();return;}
-      const target=path.resolve(ui,pathname==='/'?'index.html':'.'+pathname);
-      if(!target.startsWith(ui+path.sep)) {response.writeHead(403).end();return;}
+      const target=path.resolve(uiDirectory,pathname==='/'?'index.html':'.'+pathname);
+      if(!target.startsWith(uiDirectory+path.sep)) {response.writeHead(403).end();return;}
       const body=await readFile(target);
       const type={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css',
         '.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ttf':'font/ttf','.otf':'font/otf',

@@ -3,7 +3,7 @@
 namespace lume::widget {
 // Only geometry and common appearance; each feature owns its own file/lifecycle.
 struct Preferences {
-    bool enabled=false,locked=false,frosted=true,placed=false;
+    bool enabled=false,locked=false,frosted=false,placed=false;  // New widgets start on liquid glass.
     bool solid=false;  // "普通": an opaque panel without glass.
     int panelColor=0x2c2c2e;  // RGB of the solid panel.
     int x=0,y=0,width=320,height=152;

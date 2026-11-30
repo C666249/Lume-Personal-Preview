@@ -29,7 +29,31 @@ public:
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     WinDevice winDevice{nullptr};
-    std::mutex contextMutex;
+    lume::material::ContextMutex contextMutex;
+    // Programs are identical for every glass on this device. One compiled copy
+    // each: the display driver keeps several megabytes per shader object.
+    enum Program { Liquid, Frosted, Studio, Content, SceneBlit, SceneClear, ProgramCount };
+    template<size_t N> HRESULT VertexProgram(const BYTE (&code)[N], ID3D11VertexShader** out) {
+      std::lock_guard<std::mutex> lock(programMutex_);
+      if (!vertexProgram_) {
+        const HRESULT result = device->CreateVertexShader(code, N, nullptr, vertexProgram_.GetAddressOf());
+        if (FAILED(result)) return result;
+      }
+      return vertexProgram_.CopyTo(out);
+    }
+    template<size_t N> HRESULT PixelProgram(Program program, const BYTE (&code)[N], ID3D11PixelShader** out) {
+      std::lock_guard<std::mutex> lock(programMutex_);
+      auto& shader = pixelPrograms_[program];
+      if (!shader) {
+        const HRESULT result = device->CreatePixelShader(code, N, nullptr, shader.GetAddressOf());
+        if (FAILED(result)) return result;
+      }
+      return shader.CopyTo(out);
+    }
+   private:
+    std::mutex programMutex_;
+    ComPtr<ID3D11VertexShader> vertexProgram_;
+    ComPtr<ID3D11PixelShader> pixelPrograms_[ProgramCount];
   };
 
   struct Capture {
@@ -76,7 +100,11 @@ public:
     HWND owner = nullptr;
     RECT bounds{};
     ShaderViewPtr view;
-    ULONGLONG revision = 0;
+    // Counts the owner's redraws. The texture behind `view` is redrawn in
+    // place, so this is the only sign that the picture changed; a glass above
+    // remembers the value it composed and is woken through `notifications`.
+    std::atomic<ULONGLONG> revision{0};
+    std::shared_ptr<lume_glass::FrameNotifications> notifications = std::make_shared<lume_glass::FrameNotifications>();
   };
 
 private:
@@ -114,7 +142,7 @@ private:
       // cannot release these textures yet. Do it after their real COM release,
       // without holding this lock across any WGC lifecycle call.
       {
-        std::lock_guard<std::mutex> lock(graphics->contextMutex);
+        std::lock_guard lock(graphics->contextMutex);
         graphics->context->Flush();
         ComPtr<IDXGIDevice3> trim;
         if(SUCCEEDED(graphics->device.As(&trim)))trim->Trim();
@@ -190,6 +218,7 @@ public:
     feed->bounds = bounds;
     feed->view = view;
     ++feed->revision;
+    feed->notifications->Notify();
   }
 
   void UnregisterSurface(HWND surface) {
@@ -308,6 +337,11 @@ public:
         }
         capture->retainedFrame = std::move(frame);
         if(previousFrame)previousFrame.Close();
+        // The frame's arrival woke every consumer at once, and one that looked
+        // before the revision above was published went back to sleep on the
+        // old picture: after a change that happens once (the desktop icons
+        // being hidden) it would keep showing them. Tell them again now.
+        capture->notifications->Notify();
         return true;
       }
       Frame previousFrame{nullptr};
@@ -339,6 +373,7 @@ public:
             winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
             2, size);
       }
+      capture->notifications->Notify();  // As above: the revision is published now.
       return true;
     } catch (const winrt::hresult_error& error) {
       capture->retryAfter=GetTickCount64()+1000;

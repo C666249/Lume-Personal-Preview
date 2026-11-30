@@ -61,6 +61,8 @@ int main(){
         Check(session.Snapshot().collections.size()==2&&Role(session,organizer::DesktopRole::Applications)->title==u8"桌面"&&
             Role(session,organizer::DesktopRole::Files)->title==u8"文件","first use creates exactly Desktop and Files");
         Check(session.HandlePage(ui::PageCommand::OrganizerEnable).has_value(),"enable grouped organizer");
+        // This fixture checks the desktop tabs themselves.
+        Check(session.HandlePage(ui::PageCommand::OrganizerCollectNewOff).has_value(),"new entries go to the desktop tabs");
         const auto filesId=Role(session,organizer::DesktopRole::Files)->id;
         Check(session.Handle()&&!session.Handle(filesId)&&organizer::Host(session.Snapshot(),filesId)->id=="default","one native window contains Desktop and Files tabs");
         Check(organizer::Tabs(session.Snapshot(),"default").size()==2&&organizer::ActiveTab(session.Snapshot(),"default")->id=="default","Desktop tab is shown first");

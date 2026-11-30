@@ -1,6 +1,7 @@
 import { GEAR_ICON_PATH, MUSIC_ICON_PATH, WALLPAPER_ICON_PATH } from "./icons.js";
 import {isAccountSnapshot,safeAvatarUrl,accountErrorMessage,VIP_BADGE_URL,LUME_LOGO} from './account.js';
 import {syncSettingsControlBusy} from './settings-frame.js';
+import {localizeChinese} from './localization.js';
 const icon = (path) =>
   `<svg class="svg-inline--fa" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
 const labels={
@@ -11,6 +12,9 @@ const labels={
     restoring:'Restoring...',authorizing:'Signing in...',cancel:'Cancel sign-in',working:'Working...',fallback:'Lume user',
     settings:'Settings',music:'Music',wallpaper:'Wallpaper',minimize:'Minimize',maximize:'Fullscreen',restore:'Restore',close:'Close',vip:'VIP member'},
 };
+labels['zh-TW']=Object.fromEntries(Object.entries(labels['zh-CN']).map(([key,value])=>[
+  key,localizeChinese(value,'zh-TW'),
+]));
 
 /**
  * update(fullscreen) 保持旧接口；setSurface('music'|'panel') 更新共享入口。
@@ -209,7 +213,7 @@ export function mountTitlebar(host, bridge, unavailable=()=>{}, callbacks={}) {
       if(!message.busy)pending=null;
       localError='';sync();return true;
     },
-    setLanguage(value) {if(disposed)return;language=value==='en'?'en':'zh-CN';sync();},
+    setLanguage(value) {if(disposed)return;language=['en','zh-TW'].includes(value)?value:'zh-CN';sync();},
     setAccountBusy(value) {if(disposed)return;accountBusy=!!value;sync();},
     dispose() {
       if(disposed)return;

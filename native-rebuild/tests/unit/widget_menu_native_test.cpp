@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <thread>
 
@@ -99,7 +100,7 @@ int main()
         PostMessageW(window,WM_KEYDOWN,VK_HOME,1);
         for(int i=0;i<row;++i)PostMessageW(window,WM_KEYDOWN,VK_DOWN,1);
     };
-    const auto selectOrganizer=[&](bool item,bool canDelete,int rootRow,int childRow,UINT expected){
+    const auto selectOrganizer=[&](bool canDelete,bool canRemove,int rootRow,int childRow,UINT expected){
         std::thread menuDriver([&]{
             HWND root=waitForMenu(owner);
             if(!root)return;
@@ -118,7 +119,7 @@ int main()
             if(HWND child=findOwned(root))PostMessageW(child,WM_KEYDOWN,VK_ESCAPE,1);
             if(IsWindow(root))PostMessageW(root,WM_KEYDOWN,VK_ESCAPE,1);
         });
-        const auto selected=LumeWidgetMenu::ShowOrganizer(owner,{200,200},childRow%2==0,childRow>=2,true,false,item,canDelete);
+        const auto selected=LumeWidgetMenu::ShowOrganizer(owner,{200,200},childRow%2==0,childRow>=2,true,false,canDelete,canRemove);
         menuDriver.join();
         if(selected==expected)return true;
         std::cerr<<"FAIL organizer menu row "<<rootRow<<", child "<<childRow<<": expected "<<expected<<", got "<<selected<<'\n';
@@ -127,14 +128,68 @@ int main()
     bool organizerMenus=true;
     for(int option=0;option<4;++option)
         organizerMenus=selectOrganizer(false,false,0,option,static_cast<UINT>(4+option))&&organizerMenus;
-    organizerMenus=selectOrganizer(true,true,2,0,8)&&organizerMenus; // Material immediately precedes deletion.
+    organizerMenus=selectOrganizer(true,false,2,0,8)&&organizerMenus; // Material immediately precedes deletion.
     organizerMenus=selectOrganizer(true,true,3,0,LumeWidgetMenu::OrganizerRemoveIcon)&&organizerMenus;
     organizerMenus=selectOrganizer(true,true,3,1,LumeWidgetMenu::OrganizerDeleteIcon)&&organizerMenus;
-    organizerMenus=selectOrganizer(true,false,3,1,LumeWidgetMenu::OrganizerRemoveIcon)&&organizerMenus; // Disabled delete is skipped.
-    organizerMenus=selectOrganizer(false,false,3,-1,11)&&organizerMenus; // Background has no item actions.
+    organizerMenus=selectOrganizer(false,true,3,1,LumeWidgetMenu::OrganizerRemoveIcon)&&organizerMenus; // Disabled delete is skipped.
+    organizerMenus=selectOrganizer(false,false,3,0,0)&&organizerMenus; // Empty background still shows, but disables, deletion actions.
+    organizerMenus=selectOrganizer(true,true,3,0,LumeWidgetMenu::OrganizerRemoveIcon)&&organizerMenus;
+    organizerMenus=selectOrganizer(true,true,3,1,LumeWidgetMenu::OrganizerDeleteIcon)&&organizerMenus;
+    organizerMenus=selectOrganizer(false,false,4,-1,11)&&organizerMenus; // Settings follows the always-visible deletion submenu.
     organizerMenus=selectOrganizer(true,true,6,-1,1)&&organizerMenus; // Close follows lock directly.
+
+    const auto selectBeforeClose=[&](const char* label,const std::function<UINT()>& show,UINT expected){
+        std::atomic<UINT> selected{0};
+        std::thread menuDriver([&]{
+            HWND root=waitForMenu(owner);
+            if(!root)return;
+            PostMessageW(root,WM_KEYDOWN,VK_END,1);
+            PostMessageW(root,WM_KEYDOWN,VK_UP,1);
+            PostMessageW(root,WM_KEYDOWN,VK_RETURN,1);
+            const auto deadline=GetTickCount64()+2000;
+            while(IsWindow(root)&&GetTickCount64()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if(HWND child=findOwned(root))PostMessageW(child,WM_KEYDOWN,VK_ESCAPE,1);
+            if(IsWindow(root))PostMessageW(root,WM_KEYDOWN,VK_ESCAPE,1);
+        });
+        selected=show();
+        menuDriver.join();
+        if(selected==expected)return true;
+        std::cerr<<"FAIL "<<label<<" menu before-close row: expected "<<expected<<", got "<<selected<<'\n';
+        return false;
+    };
+    bool compactMenus=true;
+    for(int theme=0;theme<4;++theme){
+        std::thread menuDriver([&]{
+            if(HWND root=waitForMenu(owner)){
+                focusRow(root,2);
+                PostMessageW(root,WM_KEYDOWN,VK_RETURN,1);
+            }
+        });
+        const auto selected=LumeWidgetMenu::ShowActions(owner,{200,200},false,false,false,false,false,true,false,true,theme,true);
+        menuDriver.join();
+        if(selected!=11){std::cerr<<"FAIL calendar settings must follow theme and material without color rows\n";compactMenus=false;}
+    }
+    {
+        std::thread menuDriver([&]{
+            if(HWND root=waitForMenu(owner)){
+                focusRow(root,0);PostMessageW(root,WM_KEYDOWN,VK_RIGHT,1);
+                if(HWND child=waitForMenu(root)){
+                    focusRow(child,3);PostMessageW(child,WM_KEYDOWN,VK_RETURN,1);
+                }else PostMessageW(root,WM_KEYDOWN,VK_ESCAPE,1);
+            }
+        });
+        const auto selected=LumeWidgetMenu::ShowActions(owner,{200,200},false,false,false,false,false,true,false,true,0,true);
+        menuDriver.join();
+        if(selected!=16){std::cerr<<"FAIL island calendar theme command\n";compactMenus=false;}
+    }
+    compactMenus=selectBeforeClose("widget actions",[&]{return LumeWidgetMenu::ShowActions(owner,{200,200},false,false,false,false,false,false,false,false,0,false);},12)&&compactMenus;
+    compactMenus=selectBeforeClose("spectrum",[&]{return LumeWidgetMenu::ShowSpectrum(owner,{200,200},0,100,false,0,0);},12)&&compactMenus;
+    compactMenus=selectBeforeClose("radial",[&]{return LumeWidgetMenu::ShowRadial(owner,{200,200},false);},11)&&compactMenus;
+    compactMenus=selectBeforeClose("notes",[&]{return LumeWidgetMenu::ShowNotes(owner,{200,200},false,false);},12)&&compactMenus;
+    compactMenus=selectBeforeClose("today todo",[&]{return LumeWidgetMenu::ShowTodayTodo(owner,{200,200},false,true,true,false,false,false);},12)&&compactMenus;
     DestroyWindow(owner);
-    if(!organizerMenus)return 1;
+    if(!organizerMenus||!compactMenus)return 1;
 	std::cout << "PASS organizer display choices, deletion submenu, disabled delete and root menu order\n";
+	std::cout << "PASS component context menus omit reset and retain their compact trailing actions\n";
 	return 0;
 }

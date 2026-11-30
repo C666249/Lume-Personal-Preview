@@ -8,7 +8,7 @@
   --choice-accent: #b8bec8;
   --choice-text: #f1f1f1;
 }
-.settings-choice-popup--desktop-beauty { --choice-selected: #5b7bea; --choice-selected-purple: #5b7bea; --choice-accent: #5b7bea; }
+.settings-choice-popup--desktop-beauty { --choice-selected: var(--beauty-accent); --choice-selected-purple: var(--beauty-accent); --choice-accent: var(--beauty-accent); }
 .settings-choice { position: relative; display: inline-flex; width: 100%; min-width: 0; vertical-align: middle; }
 .settings-choice-source {
   display: none !important;
@@ -56,8 +56,6 @@
 .settings-choice__actions [data-settings-choice-apply] { background: var(--choice-selected-purple); border-color: #9876db; }
 .settings-choice__actions [data-settings-choice-apply]:hover { background: #8966d8; }
 .settings-choice__actions button:focus-visible { outline: 2px solid var(--choice-accent); outline-offset: 2px; }
-.application-settings .settings-choice { width: min(100%, 280px); }
-.application-settings .settings-choice__trigger { min-height: 42px; padding: 9px 12px; font-size: 14px; }
 .tb-select > .settings-choice .settings-choice__trigger { min-height: 42px; padding-left: 38px; padding-right: 12px; font-size: 13px; }
 .tb-select > .tb-chevron { display: none; }
 .tb-sheet__panel .settings-choice__trigger { min-height: 42px; font-size: 13px; }

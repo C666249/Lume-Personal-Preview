@@ -6,7 +6,8 @@
 #include <memory>
 #include <optional>
 namespace lume::platform::windows {
-enum class WidgetAction { Close,Settings,Reset,Lock,Liquid,Frosted,Bounds,Refresh,Solid };
+// Create: 新建 in the right-click menu asks for another widget of this kind.
+enum class WidgetAction { Close,Settings,Reset,Lock,Liquid,Frosted,Bounds,Refresh,Solid,Create };
 struct WidgetWindowPorts {
     std::function<void(WidgetCanvas&,float,float)> draw;
     std::function<void(WidgetAction,const widget::Preferences&)> action;
@@ -55,11 +56,20 @@ struct WidgetWindowPorts {
     // Optional visible body inside a fixed-size client during a reveal. Draw
     // uses the final layout size, translated and clipped to this body.
     std::function<std::optional<WidgetRect>(float,float)> revealBounds={};
+    // Whose liquid glass settings this window uses (glass_scope.h).
+    uint32_t glassScope=glass_scope::None;
+    // "新建天气" and the like: shown at the top of the default right-click
+    // menu when set; choosing it sends WidgetAction::Create.
+    std::wstring createLabel={};
 };
+inline WidgetWindowPorts WithCreate(WidgetWindowPorts ports,std::wstring label){ports.createLabel=std::move(label);return ports;}
+inline WidgetWindowPorts WithGlassScope(WidgetWindowPorts ports,uint32_t scope){ports.glassScope=scope;return ports;}
 // UI-thread owner; no data sampling, persistence, business models or timers.
 class NativeWidgetWindow final {
 public:
     NativeWidgetWindow(HINSTANCE,std::wstring title,widget::Limits,WidgetWindowPorts);
+    // Whose glass settings and corner radius this window uses from now on.
+    void SetGlassScope(uint32_t scope);
     ~NativeWidgetWindow();
     bool Configure(const widget::Preferences&);
     bool Start();

@@ -8,8 +8,26 @@ std::optional<clock::Action> ClockActionForPage(PageCommand command) {
     case PageCommand::ClockWelfare: return clock::Action{A::SelectStyle,0};
     case PageCommand::ClockMond: return clock::Action{A::SelectStyle,1};
     case PageCommand::ClockInsideDream: return clock::Action{A::SelectStyle,2};
+    case PageCommand::ClockSimple: return clock::Action{A::SelectStyle,5};
+    case PageCommand::ClockLargeDate: return clock::Action{A::SelectStyle,6};
+    case PageCommand::ClockAnalogClassic: return clock::Action{A::SelectStyle,7};
+    case PageCommand::ClockDigitalCard: return clock::Action{A::SelectStyle,8};
+    case PageCommand::ClockAnalogMinimal: return clock::Action{A::SelectStyle,9};
+    case PageCommand::ClockAnalogSquare: return clock::Action{A::SelectStyle,10};
+    case PageCommand::ClockCityCard: return clock::Action{A::SelectStyle,11};
+    case PageCommand::ClockMaterialNone: return clock::Action{A::Material,clock::kMaterialNone};
+    case PageCommand::ClockMaterialLiquid: return clock::Action{A::Material,clock::kMaterialLiquid};
+    case PageCommand::ClockMaterialFrosted: return clock::Action{A::Material,clock::kMaterialFrosted};
     case PageCommand::ClockReset: return clock::Action{A::Reset};
-    default: return std::nullopt;
+    case PageCommand::ClockCenter: return clock::Action{A::Center};
+    case PageCommand::ClockCenterHorizontal: return clock::Action{A::CenterHorizontal};
+    default:
+        if (command >= PageCommand::ClockScaleFirst && command <= PageCommand::ClockScaleLast) {
+            // The slider moves in single percents; sizes are kept in tens.
+            const int percent = 50 + static_cast<int>(command) - static_cast<int>(PageCommand::ClockScaleFirst);
+            return clock::Action{A::Scale, (percent + 5) / 10 * 10};
+        }
+        return std::nullopt;
     }
 }
 std::wstring ClockPageState(const clock::ClockController& controller) {
@@ -21,7 +39,8 @@ std::wstring ClockPageState(const clock::ClockController& controller) {
         L",\"style\":\"" + std::wstring(clock.style.begin(), clock.style.end()) + L"\",\"running\":" + boolean(controller.Running()) +
         L",\"x\":" + std::to_wstring(p.x) + L",\"y\":" + std::to_wstring(p.y) + L",\"scale\":" + std::to_wstring(p.scale) +
         L",\"color\":" + std::to_wstring(p.color) + L",\"alpha\":" + std::to_wstring(p.alpha) +
-        L",\"customColor\":" + boolean(p.customColor) + L",\"locked\":" + boolean(p.locked) + L"},\"saved\":" + boolean(error.empty()) +
+        L",\"customColor\":" + boolean(p.customColor) + L",\"locked\":" + boolean(p.locked) +
+        L",\"material\":\"" + (p.material == clock::kMaterialLiquid ? L"liquid-glass" : p.material == clock::kMaterialFrosted ? L"frosted-glass" : L"none") + L"\"},\"saved\":" + boolean(error.empty()) +
         L",\"error\":\"" + std::wstring(error.begin(), error.end()) + L"\"}";
 }
 }

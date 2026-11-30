@@ -37,7 +37,8 @@
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
-[data-lume-shared-titlebar] .lume-titlebar__button {
+[data-lume-shared-titlebar] .lume-titlebar__button,
+.settings-side-nav__back--titlebar {
   height: 35px;
   display: grid;
   place-items: center;
@@ -60,11 +61,13 @@
     background 120ms ease,
     color 120ms ease;
 }
-[data-lume-shared-titlebar] .lume-titlebar__button:hover {
+[data-lume-shared-titlebar] .lume-titlebar__button:hover,
+.settings-side-nav__back--titlebar:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.1);
 }
-[data-lume-shared-titlebar] .lume-titlebar__button:focus-visible {
+[data-lume-shared-titlebar] .lume-titlebar__button:focus-visible,
+.settings-side-nav__back--titlebar:focus-visible {
   outline: 2px solid rgba(79, 146, 255, 0.9);
   outline-offset: -2px;
 }
@@ -196,7 +199,8 @@
   height: 100%;
 }
 [data-lume-shared-titlebar] .lume-titlebar__launcher,
-[data-lume-shared-titlebar] .lume-titlebar__window {
+[data-lume-shared-titlebar] .lume-titlebar__window,
+.settings-side-nav__back--titlebar {
   width: 46px;
   flex: 0 0 46px;
 }
@@ -214,7 +218,8 @@
 [data-lume-shared-titlebar] .lume-titlebar__close:hover {
   background: #c42b3c;
 }
-[data-lume-shared-titlebar] .svg-inline--fa {
+[data-lume-shared-titlebar] .svg-inline--fa,
+.settings-side-nav__back--titlebar .svg-inline--fa {
   box-sizing: content-box;
   display: inline-block;
   height: 1em;
@@ -236,7 +241,8 @@
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-lume-shared-titlebar] .lume-titlebar__button {
+  [data-lume-shared-titlebar] .lume-titlebar__button,
+  .settings-side-nav__back--titlebar {
     transition: none;
   }
 }

@@ -23,6 +23,8 @@ public:
     // Native menus target one checklist; page commands continue to target all.
     std::optional<std::wstring> HandleMaterialSelection(ui::PageCommand, HWND source);
     std::optional<std::wstring> HandlePage(ui::PageCommand);
+    // The settings page's 组件颜色: a colour picker over owner.
+    std::wstring EditColor(HWND owner);
     std::wstring State()const;
     void Shutdown();
     bool Running()const;

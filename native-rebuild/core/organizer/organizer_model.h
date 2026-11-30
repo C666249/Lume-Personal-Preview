@@ -9,6 +9,8 @@ inline constexpr std::size_t MaxCollections=64,MaxTitleLength=80;
 // Bound serialized input/output resources for damaged data, not item counts.
 inline constexpr std::size_t MaxStateBytes=32*1024*1024;
 inline constexpr const char* DefaultCollectionId="default";
+inline constexpr int DefaultIconSpacing=8;
+inline constexpr int MaximumIconSpacing=24;
 enum class ItemKind { File,Folder,Shortcut };
 enum class Mode { Expanded,Collapsed };
 enum class Layout { Icons,List };
@@ -26,11 +28,13 @@ struct Collection {
     std::optional<Bounds> bounds;
     // The default collection's enabled flag is also the module switch, even
     // when it is a child tab. Group topology must never overwrite that flag.
-    bool enabled=true,locked=false,frosted=true;
+    bool enabled=true,locked=false,frosted=false;  // New collections start on liquid glass.
     Mode mode=Mode::Expanded;
     Layout layout=Layout::Icons;
     Accent accent=Accent::None; // A tab's own marker, independent of its host's appearance.
     int iconScale=70; // New collections default to 70%; saved sizes remain unchanged.
+    int iconSpacing=DefaultIconSpacing;
+    bool showNames=true;
     DesktopRole desktopRole=DesktopRole::None;
     std::vector<Item> items;
     // Desktop collections only: normalized paths of desktop entries the user
@@ -42,12 +46,32 @@ struct Collection {
     // Tabs are ordered by their position in State::collections. A host's
     // active is empty or the id of the visible tab (itself or a child).
     std::string parent,active;
+    // Host windows only: which set of glass and corner settings the window
+    // uses. 0 is the organizer's own set; 1..MaxGlassSlot belong to one more
+    // window each, so every window can be tuned on its own.
+    int glassSlot=0;
+};
+inline constexpr int MaxGlassSlot=15;
+// Desktop entries that appear after the desktop was organized go to a
+// collection of their own instead of the desktop tabs.
+struct NewEntries {
+    bool enabled=true;
+    // False until one desktop scan has been taken as the starting point:
+    // what is on the desktop then is not "new".
+    bool seeded=false;
+    // The collection new entries are put in; made again when it is gone.
+    std::string collection;
+    // Normalized paths that are on the desktop and stay out of every
+    // collection: there at the starting point with nowhere to go, or taken out
+    // by the user when no desktop tab is left to remember that.
+    std::vector<std::string> ignored;
 };
 struct State {
     std::vector<Collection> collections;
     // Automatic desktop tabs the user deleted. They are not created again and
     // desktop sync leaves their entries out, until Reset restores them.
     bool applicationsRetired=false,filesRetired=false;
+    NewEntries newEntries;
 };
 // Platform supplies Unicode case normalization; the domain owns no filesystem.
 using TextKey=std::function<std::string(std::string_view)>;

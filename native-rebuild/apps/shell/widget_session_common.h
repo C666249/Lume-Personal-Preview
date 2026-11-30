@@ -3,6 +3,7 @@
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
+#include <cwchar>
 #include <optional>
 #include <string>
 
@@ -23,6 +24,12 @@ inline const char* LoadStatusName(widget::LoadState state) {
 
 // The page's "<type>-state" message; every value is ASCII except error, which
 // the sessions only ever set to fixed ASCII codes.
+// "#rrggbb" for a page's colour button.
+inline std::wstring ColorText(int rgb) {
+    wchar_t text[8]{};
+    swprintf_s(text, L"#%06x", static_cast<unsigned>(rgb) & 0xffffffu);
+    return text;
+}
 struct StateFields {
     const char* type;
     bool enabled, running, locked;
@@ -61,6 +68,7 @@ inline std::optional<widget::Preferences> ActionPreferences(platform::windows::W
             next.x = bounds.x; next.y = bounds.y; next.width = bounds.width; next.height = bounds.height; next.placed = true; break;
         case WidgetAction::Settings: return {};
         case WidgetAction::Refresh: return {};
+        case WidgetAction::Create: return {};
     }
     return next;
 }

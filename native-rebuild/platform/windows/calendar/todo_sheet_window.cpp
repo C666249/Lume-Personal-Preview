@@ -172,7 +172,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     bool CreateControls() {
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_DATE_CLASSES};if(!InitCommonControlsEx(&controls))return false;
-        calendar::Preferences appearance;appearance.textColor.rgb=0xffffff;
+        calendar::Preferences appearance;appearance.ActiveAppearance().textColor.rgb=0xffffff;
         surface=std::make_unique<todo_ui::Surface>(dpi,appearance);
         surface->foreground=kText;surface->accent=kAccent;
         DeleteObject(surface->background);surface->background=CreateSolidBrush(kPaper);
@@ -422,7 +422,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
             if(samePicker)return;
             activePicker=id;
             MONITORINFO monitor{sizeof(monitor)};if(!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor))return;
-            const auto weak=weak_from_this();calendar::Preferences appearance;appearance.textColor.rgb=0xffffff;appearance.material=calendar::Material::Solid;
+            const auto weak=weak_from_this();calendar::Preferences appearance;appearance.ActiveAppearance().textColor.rgb=0xffffff;appearance.ActiveAppearance().material=calendar::Material::Solid;
             if(choices.count(id))picker.OpenChoice(instance,window,Get(id),monitor.rcWork,dpi,appearance,choices[id],selections[id],[weak,id](int choice){if(const auto self=weak.lock();self&&!self->closing){self->selections[id]=choice;self->SelectorText(id);}});
             else{const auto value=dates[id];const todo::LocalDateTime initial{{value.wYear,value.wMonth,value.wDay},value.wHour,value.wMinute};
                 picker.OpenDate(instance,window,Get(id),monitor.rcWork,dpi,appearance,initial,time->ToLocal(Current()).value_or(initial),

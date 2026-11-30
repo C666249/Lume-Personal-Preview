@@ -23,7 +23,7 @@ Date CalendarModel::SummaryDate() const noexcept {
 
 void CalendarModel::Refresh() noexcept {
     grid_ = MonthGrid(browseAnchor_.year, browseAnchor_.month, today_, WeekStartsOn(theme_));
-    if (!SameMonth(selected_, browseAnchor_)) {
+    if (theme_ != Theme::Island && !IsSquare(theme_) && !SameMonth(selected_, browseAnchor_)) {
         selected_ = SameMonth(browseAnchor_, today_) ? today_ :
             Date{browseAnchor_.year, browseAnchor_.month, 1};
     }
@@ -82,13 +82,16 @@ bool CalendarModel::SetTheme(Theme theme) noexcept {
 
 bool CalendarModel::UpdateToday(Date today) noexcept {
     if (!IsValidDate(today) || today == today_) return false;
+    const bool selectedToday = theme_ == Theme::Island && selected_ == today_;
     if (SameMonth(browseAnchor_, today_)) browseAnchor_ = today;
     today_ = today;
+    if (selectedToday) selected_ = today_;
     Refresh();
     return true;
 }
 
 void CalendarModel::ReturnToToday() noexcept {
     SetMonth(today_.year, today_.month);
+    if (theme_ == Theme::Island) selected_ = today_;
 }
 }  // namespace lume::calendar

@@ -12,7 +12,7 @@ int main() {
     const auto module = [](PageCommand c) { return shell::DiagnosticModule(c).value_or("-"); };
     Check(module(PageCommand::ClockEnable) == "clock" && module(PageCommand::ClockReset) == "clock", "clock range");
     Check(module(PageCommand::CalendarEnable) == "calendar", "calendar range");
-    Check(module(PageCommand::CalendarTextColor) == "-" && module(PageCommand::CalendarHighlightColor) == "-", "calendar colours excluded");
+    Check(module(PageCommand::CalendarTextColor) == "-" && module(PageCommand::CalendarHighlightColor) == "-" && module(PageCommand::CalendarPanelColor) == "-", "calendar colours excluded");
     Check(module(PageCommand::WeatherCityNanjing) == "weather" && module(PageCommand::WeatherLocationSettings) == "-", "weather");
     Check(module(PageCommand::RadialCaptureBegin) == "-" && module(PageCommand::RadialShortcutLast) == "radial", "radial");
     Check(module(PageCommand::DockLaunchpadIconScaleLast) == "dock" && module(PageCommand::TaskbarReset) == "taskbar", "dock, taskbar");

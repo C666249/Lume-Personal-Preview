@@ -19,6 +19,10 @@ inline constexpr wchar_t DesktopBottomProp[] = L"LumeDesktopBottom";
 // A desktop widget that holds desktop icons (the icon organizer): it stays
 // above every ordinary widget and below the Dock, whatever was clicked last.
 inline constexpr wchar_t DesktopShelfProp[] = L"LumeDesktopShelf";
+// A Lume window that takes dropped files (the island's file tray, the 时光
+// widget): an icon dragged out of the organizer is handed to it as a file,
+// as to another program, instead of being kept back as over the desktop.
+inline constexpr wchar_t FileDropProp[] = L"LumeFileDrop";
 // On a click-through display window: the desktop widget it draws for. It
 // shares that widget's place in the desktop layer, directly below it.
 inline constexpr wchar_t DesktopCompanionOwnerProp[] = L"LumeDesktopCompanionOwner";

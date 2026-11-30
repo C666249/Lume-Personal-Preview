@@ -22,7 +22,7 @@ void CheckCalendarBackground() {
     lume::calendar::Preferences prefs;
     for (unsigned dpi : {96u, 120u, 144u, 192u}) {
         for (auto material : {Material::LiquidGlass, Material::FrostedGlass, Material::Solid}) {
-            prefs.material = material;
+            prefs.ActiveAppearance().material = material;
             for (bool ready : {false, true}) {
                 CalendarRenderState view;
                 view.materialReady = ready;

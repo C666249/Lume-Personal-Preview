@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/windows/material/material_api.h"
+#include "platform/windows/material/glass_scope.h"
 
 namespace lume::platform::windows {
 enum class WidgetMaterialState { Detached, Starting, Ready, TransparentFallback };
@@ -15,6 +16,9 @@ public:
     void Detach();
     WidgetMaterialState State() const;
     LumeMaterialStatus Status() const;
+    // The liquid glass settings of one scope (LumeMaterialParameters::studioScope),
+    // for the surfaces attached now and later. Null restores the defaults. Any thread.
+    static void SetStudioSettings(uint32_t scope,const LumeStudioSettings*);
 private:
     HMODULE module_=nullptr;
     LumeMaterialHandle handle_=0;

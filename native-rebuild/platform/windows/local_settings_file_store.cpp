@@ -150,6 +150,9 @@ std::string PreferencesPath(const wchar_t* filename) { return PathUnderLume(file
 std::string GetUiPreferencesPath() { return PreferencesPath(L"ui-preferences.json"); }
 std::string GetCalendarPreferencesPath() { return PreferencesPath(L"calendar-preferences.json"); }
 std::string GetPerformancePreferencesPath() { return PreferencesPath(L"performance-preferences.json"); }
+std::string GetPomodoroPreferencesPath() { return PreferencesPath(L"pomodoro-preferences.json"); }
+std::string GetCountdownPreferencesPath() { return PreferencesPath(L"countdown-preferences.json"); }
+std::string GetMomentsPreferencesPath() { return PreferencesPath(L"moments-preferences.json"); }
 std::string GetSpectrumPreferencesPath() { return PreferencesPath(L"spectrum-preferences.json"); }
 std::string GetAlmanacPreferencesPath() { return PreferencesPath(L"almanac-preferences.json"); }
 std::string GetTodayTodoPreferencesPath(){return PreferencesPath(L"today-todo-preferences.json");}

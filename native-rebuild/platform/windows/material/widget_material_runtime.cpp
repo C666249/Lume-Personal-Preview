@@ -2,6 +2,8 @@
 #include "platform/windows/material/material_diagnostics.h"
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -11,6 +13,24 @@ template<class T> T Resolve(HMODULE module,const char* name) {
     const FARPROC address=GetProcAddress(module,name);T result=nullptr;
     static_assert(sizeof(result)==sizeof(address));std::memcpy(&result,&address,sizeof(result));return result;
 }
+// Kept here as well as in the DLL: the DLL is loaded by the first Attach.
+std::mutex g_studioMutex;
+std::map<uint32_t,LumeStudioSettings> g_studioSettings;
+void PushStudioSettings(HMODULE module) {
+    const auto set=Resolve<LumeMaterialSetStudioSettingsFn>(module,"LumeMaterialSetStudioSettings");
+    if(!set)return;
+    std::map<uint32_t,LumeStudioSettings> settings;
+    {std::lock_guard<std::mutex> lock(g_studioMutex);settings=g_studioSettings;}
+    for(const auto& entry:settings)set(entry.first,&entry.second);
+}
+}
+void WidgetMaterialRuntime::SetStudioSettings(uint32_t scope,const LumeStudioSettings* settings) {
+    {std::lock_guard<std::mutex> lock(g_studioMutex);
+     if(settings)g_studioSettings[scope]=*settings;else g_studioSettings.erase(scope);}
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(0,L"LumeGlass.dll",&module))return; // Not loaded yet: Attach hands them over.
+    if(const auto set=Resolve<LumeMaterialSetStudioSettingsFn>(module,"LumeMaterialSetStudioSettings"))set(scope,settings);
+    FreeLibrary(module);
 }
 bool WidgetMaterialRuntime::Attach(const LumeMaterialParameters& p) {
     Detach();attempted_=true;
@@ -28,6 +48,7 @@ bool WidgetMaterialRuntime::Attach(const LumeMaterialParameters& p) {
     detach_=Resolve<LumeMaterialDetachFn>(module_,"LumeMaterialDetach");
     inspect_=Resolve<LumeMaterialInspectFn>(module_,"LumeMaterialInspect");
     if(!attach||!update_||!detach_||!inspect_){Detach();attempted_=true;loadError_=ERROR_PROC_NOT_FOUND;Status();return false;}
+    PushStudioSettings(module_);
     handle_=attach(&p);parameters_=p;
     if(!handle_){Detach();attempted_=true;loadError_=ERROR_NOT_SUPPORTED;Status();return false;}
     Status();

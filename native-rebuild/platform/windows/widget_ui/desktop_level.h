@@ -13,10 +13,35 @@ inline UINT Message() {
     static const UINT message = RegisterWindowMessageW(L"Lume.DesktopLevel.v1");
     return message;
 }
+// Explorer's control-message sink. Folder windows and file dialogs parent
+// their icon view to one, and while they navigate it is briefly a top-level
+// window: hidden near the top of the z-order, or visible with nonempty bounds.
+// It is neither the desktop nor an application, so it must never become an
+// anchor for moving visible desktop content.
+inline bool NotificationSink(HWND window) {
+    wchar_t name[32]{};
+    return GetClassNameW(window,name,32) && wcscmp(name,L"CtrlNotifySink")==0;
+}
+// Explorer keeps the desktop's icon view in Progman or a WorkerW. Any other
+// top-level window that parents a SHELLDLL_DefView (a navigating folder
+// window's sink, an old-style file dialog) is not the desktop: taken for it,
+// widgets and the Dock restack above that window, over every application.
+// A window of this process may stand in for the host: isolated tests have no
+// Explorer of their own.
+inline bool HostsDesktopIcons(HWND window) {
+    if (!FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr) || NotificationSink(window)) return false;
+    DWORD pid = 0, shell = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == GetCurrentProcessId()) return true;
+    GetWindowThreadProcessId(GetShellWindow(), &shell);
+    wchar_t name[16]{};
+    return shell && pid == shell && GetClassNameW(window, name, 16) &&
+        (!wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW"));
+}
 inline HWND Host() {
     HWND host = nullptr;
     EnumWindows([](HWND window, LPARAM out) -> BOOL {
-        if (!FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr)) return TRUE;
+        if (!HostsDesktopIcons(window)) return TRUE;
         *reinterpret_cast<HWND*>(out) = window;
         return FALSE;
     }, reinterpret_cast<LPARAM>(&host));
@@ -38,9 +63,8 @@ inline HWND SurfaceOwner(HWND window) {
 // windows, which sit right below each owner. Hidden windows do not separate the layer.
 inline bool InDesktopLayer(HWND window) {
     if (!IsWindowVisible(window)) return true;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(window, &pid);
-    if (pid != GetCurrentProcessId()) return false;
+    // Another Lume process counts too: taken for applications, two instances
+    // would keep pushing their widgets below each other.
     if (IsDesktopWidget(window)) return true;
     const HWND owner = SurfaceOwner(window);
     return owner && IsDesktopWidget(owner);
@@ -165,13 +189,6 @@ inline HWND ManagerCeiling() {
 // Every normal application is a ceiling, including one Explorer temporarily
 // moved below the desktop host. Never exempt an entire process: manager windows
 // in this process must still cover its desktop widgets.
-inline bool NotificationSink(HWND window) {
-    // Explorer creates this nonvisual control-message sink during folder
-    // navigation. It can briefly report visible, nonempty top-level bounds.
-    // It must never become an anchor for moving visible desktop content.
-    wchar_t name[32]{};
-    return GetClassNameW(window,name,32) && wcscmp(name,L"CtrlNotifySink")==0;
-}
 inline HWND ApplicationCeiling(HWND host) {
     struct Scan { HWND host, last; bool desktop; } scan{host, nullptr, DesktopForeground(host)};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {

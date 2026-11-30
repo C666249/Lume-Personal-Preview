@@ -69,7 +69,7 @@ $packageRoot = Join-Path $repoRoot ('build-artifacts\native-rebuild\package-orig
 $stage = Join-Path $packageRoot 'stage'
 $outputRoot = Join-Path $packageRoot 'output'
 $extractRoot = Join-Path $packageRoot 'extracted'
-$outputName = 'LumeSetup-1.1.4.exe'
+$outputName = 'LumeSetup-1.1.5.exe'
 $output = Join-Path $OutputDirectory $outputName
 # LUME_ISCC / LUME_INNOUNP select other installs of Inno Setup 6 and innounp.
 $iscc = if ($env:LUME_ISCC) { $env:LUME_ISCC } else { Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe' }
@@ -319,6 +319,7 @@ $musicRuntimeSource = Join-Path $repoRoot 'native-rebuild\music-runtime'
 $musicRuntimeStage = Join-Path $stage 'music-runtime'
 $musicRuntimeVerifier = Join-Path $repoRoot 'native-rebuild\tools\verify-folia-runtime.cjs'
 $musicRuntimeNode = (Get-Command node.exe -ErrorAction Stop).Source
+$musicRuntimeCache = Join-Path $repoRoot 'build-artifacts\native-rebuild\music-runtime-cache'
 if ($MusicRuntimeRoot) {
     $MusicRuntimeRoot = (Resolve-Path -LiteralPath $MusicRuntimeRoot).Path
     # Validate both all payload bytes and the current source/bundle inputs before
@@ -326,19 +327,35 @@ if ($MusicRuntimeRoot) {
     & $musicRuntimeNode $musicRuntimeVerifier $musicRuntimeSource $MusicRuntimeRoot *> (Join-Path $packageRoot 'music-runtime-reuse-verification.json')
     if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $packageRoot 'music-runtime-reuse-verification.json') -Tail 25; throw 'Reused music runtime is stale or invalid.' }
 } else {
-    $MusicRuntimeRoot = Join-Path $packageRoot 'music-runtime-stage'
-    & (Join-Path $repoRoot 'native-rebuild\tools\build-folia-runtime.ps1') -Destination $MusicRuntimeRoot `
-        -NodePath $musicRuntimeNode -LogDirectory (Join-Path $packageRoot 'music-runtime-build')
+    # The runtime changes only with its sources or its lock file, so one built
+    # stage is kept between packages. The verifier checks every payload byte
+    # against the current inputs; a stage it no longer accepts is rebuilt.
+    $MusicRuntimeRoot = Join-Path $musicRuntimeCache 'stage'
+    $musicRuntimeReused = $false
+    if (Test-Path -LiteralPath $MusicRuntimeRoot -PathType Container) {
+        & $musicRuntimeNode $musicRuntimeVerifier $musicRuntimeSource $MusicRuntimeRoot *> (Join-Path $packageRoot 'music-runtime-reuse-verification.json')
+        $musicRuntimeReused = $LASTEXITCODE -eq 0
+        if (-not $musicRuntimeReused) { Remove-Item -LiteralPath $MusicRuntimeRoot -Recurse -Force }
+    }
+    if (-not $musicRuntimeReused) {
+        & (Join-Path $repoRoot 'native-rebuild\tools\build-folia-runtime.ps1') -Destination $MusicRuntimeRoot `
+            -NodePath $musicRuntimeNode -LogDirectory (Join-Path $packageRoot 'music-runtime-build')
+    }
 }
 & $musicRuntimeNode $musicRuntimeVerifier $musicRuntimeSource $MusicRuntimeRoot *> (Join-Path $packageRoot 'music-runtime-verification.json')
 if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $packageRoot 'music-runtime-verification.json') -Tail 25; throw 'Staged music runtime verification failed.' }
 $musicRuntimeVerification = Get-Content -LiteralPath (Join-Path $packageRoot 'music-runtime-verification.json') -Raw | ConvertFrom-Json
-$musicRuntimeOutput = if ($BundledMusicRuntime) { Join-Path $packageRoot 'music-runtime-download' } else { $OutputDirectory }
+# A bundled package only needs the descriptor of the download archive. Kept in
+# one place, the archive of an unchanged runtime is checked and reused instead
+# of being compressed again for every package.
+$musicRuntimeOutput = if ($BundledMusicRuntime) { Join-Path $musicRuntimeCache 'download' } else { $OutputDirectory }
 $musicRuntimeDownload = & (Join-Path $repoRoot 'native-rebuild\tools\package-folia-runtime.ps1') `
     -RuntimeRoot $MusicRuntimeRoot -OutputDirectory $musicRuntimeOutput -NodePath $musicRuntimeNode
 Copy-Item -LiteralPath $musicRuntimeDownload.descriptorPath -Destination (Join-Path $stage 'music-runtime.json')
 if ($BundledMusicRuntime) {
-    Copy-Item -LiteralPath $MusicRuntimeRoot -Destination $musicRuntimeStage -Recurse
+    # Thousands of small files: copied on several threads, then verified below.
+    & robocopy.exe $MusicRuntimeRoot $musicRuntimeStage /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Bundled music runtime copy failed (robocopy $LASTEXITCODE)." }
     & $musicRuntimeNode $musicRuntimeVerifier $musicRuntimeSource $musicRuntimeStage (Join-Path $stage 'music-runtime.json') *> (Join-Path $packageRoot 'music-runtime-bundled-verification.json')
     if ($LASTEXITCODE -ne 0) { throw 'Bundled music runtime copy verification failed.' }
     $musicRuntimeMode = 'bundled'
@@ -563,6 +580,9 @@ $notificationIdentityHashArgument = if ($notificationIdentityPackageHash) { $not
 $isccArguments = @("/DSourceDir=$stage", "/DOutputDir=$outputRoot", "/DOutputBaseFilename=$([IO.Path]::GetFileNameWithoutExtension($outputName))",
     "/DIconFile=$icon", "/DShutdownHelperFile=$shutdownHelper", "/DWebView2RuntimeInstallerFile=$webViewRuntimeInstaller",
     "/DUiIntegrityChecksFile=$uiIntegrityChecksFile", "/DNotificationIdentityPackageSha256=$notificationIdentityHashArgument")
+# A build to try out is compressed in parallel blocks: a little larger, much
+# sooner. The other modes keep the single solid stream.
+if ($VerificationMode -eq 'Quick') { $isccArguments += '/DLumeParallelCompression=1' }
 if ($codeSigningEnabled) {
     $callbackEvidence = Join-Path $packageRoot 'signing-compiler-callbacks'
     $signedUninstallerDirectory = Join-Path $packageRoot 'signed-uninstallers'
@@ -805,7 +825,18 @@ foreach ($run in $acceptanceRuns) {
         continue
     }
     $cached = $null
-    if ($VerificationMode -eq 'Incremental' -and $WallpaperValidationOnly -and -not $alwaysRun) {
+    if ($VerificationMode -eq 'Quick') {
+        # A pass from the last day counts again when nothing the probe reads
+        # has changed: its own code, the auxiliary files and, as the probes
+        # Quick runs work against the shipped pages, the UI. A second package
+        # of the same build then only repeats what failed. The installer and
+        # update probes test this very package and always run.
+        $cacheKey = Get-PackageTextHash ($cacheKey + '|quick|' + $uiHash)
+        $cachePath = Join-Path $cacheRoot ($cacheKey + '.json')
+        if ($name -notin $installerProbes -and $name -notin $updateProbes -and $name -ne 'lume-ui-integrity-test') {
+            $cached = Get-PackageCachedPass $cachePath $cacheKey (Join-Path $repoRoot 'build-artifacts')
+        }
+    } elseif ($VerificationMode -eq 'Incremental' -and $WallpaperValidationOnly -and -not $alwaysRun) {
         $cached = Get-PackageCachedPass $cachePath $cacheKey (Join-Path $repoRoot 'build-artifacts')
     }
     if ($null -ne $cached) {
@@ -881,13 +912,13 @@ Complete-PackagePhase 'acceptance-probes'
 $previousHash = $null
 if (Test-Path -LiteralPath $output -PathType Leaf) {
     $previousHash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
-    $previous = Join-Path $packageRoot 'previous-LumeSetup-1.1.4.exe'
+    $previous = Join-Path $packageRoot 'previous-LumeSetup-1.1.5.exe'
     Copy-Item -LiteralPath $output -Destination $previous
     if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $previousHash) { throw 'Previous installer backup verification failed' }
 }
 foreach ($suffix in @('.sha256.txt', '.验收说明.txt')) {
     if (Test-Path -LiteralPath ($output + $suffix) -PathType Leaf) {
-        Copy-Item -LiteralPath ($output + $suffix) -Destination (Join-Path $packageRoot ('previous-LumeSetup-1.1.4.exe' + $suffix))
+        Copy-Item -LiteralPath ($output + $suffix) -Destination (Join-Path $packageRoot ('previous-LumeSetup-1.1.5.exe' + $suffix))
     }
 }
 # Prepare and verify on the destination volume, then replace the installer in

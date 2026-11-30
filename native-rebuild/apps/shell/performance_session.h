@@ -17,7 +17,14 @@ public:
     ~PerformanceSession();
     bool Restore();
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
+    // 新建性能 in the right-click menu; the entry is shown once this is set.
+    void SetCreateHandler(std::function<void()>);
+    // Whose glass settings and corner radius this widget uses (glass_scope.h).
+    void SetGlassScope(uint32_t scope);
     std::optional<std::wstring> HandlePage(ui::PageCommand);
+    // The settings page's 组件颜色: a colour picker over owner. The new state,
+    // or the unchanged one when the picker was cancelled.
+    std::wstring EditColor(HWND owner);
     std::wstring State()const;
     void Shutdown();
     bool Running()const;

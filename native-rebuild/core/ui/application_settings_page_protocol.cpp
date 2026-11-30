@@ -31,6 +31,7 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
         else if (action == "chooseWallpaperDirectory") command.action = ApplicationSettingsAction::ChooseWallpaperDirectory;
         else if (action == "chooseDataDirectory") command.action = ApplicationSettingsAction::ChooseDataDirectory;
         else if (action == "language") { command.action = ApplicationSettingsAction::Language; hasValue = true; }
+        else if (action == "uiTheme") { command.action = ApplicationSettingsAction::UiTheme; hasValue = true; }
         else if (action == "balancedMode") { command.action = ApplicationSettingsAction::BalancedMode; hasValue = true; }
         else if (action == "chooseGame") command.action=ApplicationSettingsAction::ChooseGame;
         else if (action == "removeGame") { command.action=ApplicationSettingsAction::RemoveGame; hasValue=true; }
@@ -44,7 +45,11 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
             if (command.action == ApplicationSettingsAction::Language) {
                 if (!value.is_string()) return {};
                 command.language = value.get<std::string>();
-                if (command.language != "zh-CN" && command.language != "en") return {};
+                if (command.language != "zh-CN" && command.language != "zh-TW" && command.language != "en") return {};
+            } else if (command.action == ApplicationSettingsAction::UiTheme) {
+                if (!value.is_string()) return {};
+                command.uiTheme = value.get<std::string>();
+                if (command.uiTheme != "dark-violet" && command.uiTheme != "light-blue") return {};
             } else if (command.action == ApplicationSettingsAction::RemoveGame) {
                 if (!value.is_number_unsigned() || value>=16) return {};
                 command.gameIndex=value.get<unsigned>();

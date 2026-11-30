@@ -2,17 +2,20 @@
 #include <utility>
 namespace lume::clock {
 ClockController::ClockController(settings::ClockSettings initial, IClockRuntime& runtime, Save save)
-    : state_(std::move(initial)), runtime_(runtime), save_(std::move(save)) {}
+    : state_(std::move(initial)), runtime_(runtime), save_(std::move(save)) {
+    // A clock still set to a retired style shows its replacement from now on.
+    state_.style = StyleName(Shown(ParseStyle(state_.style)));
+}
 bool ClockController::Restore() {
     const bool ok = runtime_.Apply(state_.enabled, ParseStyle(state_.style), state_.Active());
     error_ = ok ? "" : "runtime";
     return ok;
 }
 bool ClockController::Handle(Action action) {
-    if (action.type == ActionType::Center) {
+    if (action.type == ActionType::Center || action.type == ActionType::CenterHorizontal) {
         if (!Running()) return false;
         error_ = "";
-        runtime_.Center();
+        if (action.type == ActionType::Center) runtime_.Center(); else runtime_.CenterHorizontally();
         return *error_ == '\0';
     }
     auto next = state_;
@@ -22,10 +25,12 @@ bool ClockController::Handle(Action action) {
         if (action.value != 0 && action.value != 1) return false;
         next.enabled = action.value != 0; break;
     case ActionType::SelectStyle:
-        if (action.value < 0 || action.value > 2) return false;
+        if (action.value < 0 || static_cast<std::size_t>(action.value) >= kStyleCount) return false;
+        if (Retired(static_cast<Style>(action.value))) return false;
         next.style = StyleName(static_cast<Style>(action.value));
         next.Active().x = state_.Active().x;
         next.Active().y = state_.Active().y;
+        if (!ValidMaterial(static_cast<Style>(action.value), next.Active().material)) next.Active().material = kMaterialLiquid;
         break;
     case ActionType::Scale: p.scale = action.value; break;
     case ActionType::Position: p.x = action.value; p.y = action.secondary; break;
@@ -33,22 +38,21 @@ bool ClockController::Handle(Action action) {
     case ActionType::Lock:
         if (action.value != 0 && action.value != 1) return false;
         p.locked = action.value != 0; break;
-    case ActionType::Reset:
-        // Clear every style's tint so switching styles cannot bring an old
-        // color/opacity back. Geometry and locking retain their existing behavior.
-        for (std::size_t i = 0; i < next.profiles.size(); ++i) {
-            const auto defaults = DefaultProfiles()[i];
-            next.profiles[i].color = defaults.color;
-            next.profiles[i].alpha = defaults.alpha;
-            next.profiles[i].customColor = defaults.customColor;
-        }
-        next.style = "welfare";
-        next.Active().x = state_.Active().x;
-        next.Active().y = state_.Active().y;
+    case ActionType::Material:
+        if (!ValidMaterial(ParseStyle(next.style), action.value)) return false;
+        p.material = action.value; break;
+    case ActionType::Reset: {
+        const auto defaults = DefaultProfiles()[Index(ParseStyle(next.style))];
+        p.scale = defaults.scale;
+        p.color = defaults.color;
+        p.alpha = defaults.alpha;
+        p.customColor = defaults.customColor;
+        p.material = defaults.material;
         break;
+    }
     default: return false;
     }
-    if (!ValidAppearance(next.Active())) return false;
+    if (!ValidAppearance(next.Active()) || !ValidMaterial(ParseStyle(next.style), next.Active().material)) return false;
     if (!runtime_.Apply(next.enabled, ParseStyle(next.style), next.Active())) {
         error_ = runtime_.Apply(state_.enabled, ParseStyle(state_.style), state_.Active()) ? "runtime" : "rollback";
         return false;

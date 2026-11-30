@@ -37,6 +37,8 @@ import {islandStyleWidgets} from './island-styles.js';
 import {mountExpandedWidgetPicker} from './expanded-widgets.js';
 import {mountTodoBoards} from './todo-board.js';
 import {mountIslandNotifications,syncIslandNotifications} from './island-notifications.js';
+import {mountIslandTools} from './island-tools.js';
+import {mountGlassSettings} from './glass-settings.js';
 import {
   selectedWallpaper,
   selectedWallpaperEngagement,
@@ -79,7 +81,7 @@ const diagnostics = {
   },
   buildReport: options => buildDiagnosticReport({
     ...options,
-    version: "1.1.4",
+    version: "1.1.5",
     events: diagnosticsRecorder.list(),
     health: diagnosticsRecorder.health(),
     native: diagnosticsRecorder.native(),
@@ -150,8 +152,11 @@ const visibilityCleanup=createVisibilityCleanup(
   releaseHiddenPageResources,
   generation=>bridge.lifecycle("cleanup",generation),
 );
+const glass=mountGlassSettings(content,{send:(action,fields)=>bridge.glassSettings(action,fields),
+  isLiquid:component=>state[component]?.material==='liquid-glass',
+  isFrosted:component=>state[component]?.material==='frosted-glass'});
 const componentCommands=createComponentSettingsCommands({getState:()=>state,request,
-  send:(...command)=>bridge.send(...command),showNotice});
+  send:(...command)=>bridge.send(...command),showNotice,resetGlass:component=>glass.reset(component)});
 const unmountSelect=mountSettingsSelect(content,(id,value)=>componentCommands.select(id,value));
 const unmountChoice=mountSettingsChoice(content);
 const radialShortcut=mountRadialShortcut(content,{
@@ -190,6 +195,7 @@ function sendIslandNotificationCommand(command){
   return true;
 }
 const unmountIslandNotifications=mountIslandNotifications(content,{getState:()=>state,send:sendIslandNotificationCommand});
+const islandTools=mountIslandTools(content,{send:({version,scope,action,...fields})=>bridge.islandTools(action,fields)});
 const unmountExpandedWidgets=mountExpandedWidgetPicker(content,{
   getState:()=>state,
   onChange:code=>request('dynamicIsland','expandedLayout',code),
@@ -246,7 +252,7 @@ const applicationSettings = mountApplicationSettings(content, {
   },
 });
 function showApplicationSettings(section = "general") {
-  applicationSettingsSection = ["general", "user", "autostart", "diagnostics", "support", "about"].includes(section) ? section : "general";
+  applicationSettingsSection = ["general", "user", "diagnostics", "support", "about"].includes(section) ? section : "general";
   if (state.view === "applicationSettings") applicationSettings.show(applicationSettingsSection);
   else dispatch({ type: "navigate", view: "applicationSettings" });
 }
@@ -340,6 +346,7 @@ function dispatch(event) {
   const previousState=state;
   const previousWallpaper=state.wallpaper;
   state = reduce(state, event);
+  glass.sync();  // The glass controls follow the component's material.
   if((event.type==='host'&&event.message.type==='island-notifications-state')||
      (['request','unavailable'].includes(event.type)&&event.scope==='island-notifications')){
     if(event.type==='host'&&state.islandNotificationsStatus!=='saving'){clearTimeout(islandNotificationTimeout);islandNotificationTimeout=null;}
@@ -439,7 +446,7 @@ function dispatch(event) {
   } else if (event.type === "host" && event.message.type === "window") {
     app.classList.toggle("fullscreen", state.fullscreen);
     titlebar.update(state.fullscreen);
-  } else render();
+  } else if(state!==previousState) render();
 }
 function syncNotesControls() {
   syncMusicDesktopControls(content, state.notes, "notes-toggle");
@@ -494,7 +501,7 @@ function render() {
       content.innerHTML = catalog({...state,musicDesktop:musicDesktopState}, true);
       break;
     case "dynamicIsland":
-      content.innerHTML = componentSettings.render(state.view,state,tab);
+      content.innerHTML = componentSettings.render(state.view,{...state,...islandTools.getState()},tab);
       break;
     case "music":
       openMusicPage();
@@ -520,6 +527,7 @@ function render() {
   }
   wallpaperScroll.restore(content,state);
   componentSettings.syncScopes(['radial','dock','dynamicIsland'],state);
+  glass.sync();
   unmountChoice.refresh();
   titlebar.setSurface(state.view==="music"?"music":"panel");
   syncTitlebarImmersive();
@@ -551,6 +559,7 @@ function preloadWallpaperAssets() {
   wallpaperPreloader.warm([...wallpaperPreloadTargets(state),...wallpaperHomePreloadTargets(state)]);
 }
 function updateVisibility() {
+  islandTools.setVisible(state.view==='dynamicIsland'&&tab==='tools'&&state.visible&&!document.hidden);
   const visible = document.visibilityState === "visible" && state.visible;
   unmountWallpaperImages.setVisible(visible);
   wallpaperPreloader.setVisible(visible);
@@ -815,7 +824,7 @@ content.addEventListener("click", (event) => {
     const id = button.dataset.open;
     if(id==="music")openMusicDesktopSettings();
     else if(id==="notes"){if(!bridge.notes("openWindow"))showNotice(t("便签暂不可用","Notes are unavailable"));}
-    else if (["widgets", "clock", "calendar", "performance", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(id)) {
+    else if (["widgets", "clock", "calendar", "performance", "pomodoro", "countdown", "moments", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(id)) {
       if(id==="dynamicIsland")tab="home";
       else if(id==="todayTodo")tab="todo";
       else if(id==="dock")tab="dock";
@@ -982,6 +991,11 @@ content.addEventListener(
 document.addEventListener("visibilitychange", updateVisibility);
 const unsubscribe = bridge.subscribe((message) => {
   interactionMotion.capture();
+  if(message.type==='island-tools-state') {
+    state={...state,islandTools:message,islandToolsStatus:message.error?'error':'ready'};
+    islandTools.receive(message);return;
+  }
+  if(message.type==='glass-settings-state'){glass.receive(message);return;}
   if(message.type==='dynamicIsland-preview')return;
   if(message.type==='todo-board-state'){todoBoards.receive(message);return;}
   if (DIAGNOSTICS_ENABLED) {
@@ -1099,6 +1113,7 @@ const unsubscribe = bridge.subscribe((message) => {
   } else dispatch({ type: "host", message });
 });
 window.addEventListener("beforeunload", () => {
+  islandTools.dispose();glass.dispose();
   clearTimeout(islandNotificationTimeout);unmountIslandNotifications();
   interactionMotion.dispose();
   wallpaperPreloader.dispose();rememberedHomeView=null;
@@ -1131,6 +1146,7 @@ render();
 initialized = true;
 prepareInitialView(content).then(() => {
   if (!bridge.send("ready")) dispatch({ type: "unavailable", scope:"all" });
+  else applicationSettings.requestSnapshot();
 }).catch(() => {
   // Keep the native startup deadline active; its visible error path handles
   // missing local assets instead of declaring an incomplete first page ready.

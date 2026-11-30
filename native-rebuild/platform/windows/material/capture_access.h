@@ -4,8 +4,11 @@
 #include <windows.h>
 #include <appmodel.h>
 #include <winrt/base.h>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
+#include <atomic>
 #include <cstdio>
 
 namespace lume_glass {
@@ -51,6 +54,42 @@ inline int MaterialCaptureAccessStatus(bool fresh = false) {
     }
     if (FAILED(cache.observation.error)) throw CaptureCompatibilityFailure{cache.observation.error};
     return cache.observation.status;
+}
+inline std::atomic<bool> captureAccessRequested{false}, captureAccessRequestPending{false};
+
+// Call after this worker's start was refused. The first material that needs the
+// answer asks Windows once per process; the others wait for it. Returns true
+// when borderless capture is now allowed and the scene may start again.
+template<class Stopped, class Wait>
+bool AwaitMaterialCaptureAccess(Stopped&& stopped, Wait&& wait) {
+    const auto seen = captureAccessCache.observation;
+    if (FAILED(seen.error) || !CapturePermissionRequestable(seen.status, seen.identity)) return false;
+    try {
+        using namespace winrt::Windows;
+        if (!captureAccessRequested.exchange(true)) {
+            if (!Foundation::Metadata::ApiInformation::IsTypePresent(L"Windows.Graphics.Capture.GraphicsCaptureAccess"))
+                return false;
+            captureAccessRequestPending = true;
+            struct Finished { ~Finished() { captureAccessRequestPending = false; } } finished;
+            lume::platform::windows::material_diagnostics::Write("CaptureBorderlessRequest", S_OK, "started");
+            const auto operation = Graphics::Capture::GraphicsCaptureAccess::RequestAccessAsync(
+                Graphics::Capture::GraphicsCaptureAccessKind::Borderless);
+            while (operation.Status() == Foundation::AsyncStatus::Started) {
+                if (stopped()) return false;
+                wait();
+            }
+        } else {
+            while (captureAccessRequestPending) {
+                if (stopped()) return false;
+                wait();
+            }
+        }
+        return !stopped() && MaterialCaptureAccessStatus(true) == CapturePermissionAllowed;
+    } catch (...) {
+        lume::platform::windows::material_diagnostics::Write("CaptureBorderlessRequest",
+            static_cast<HRESULT>(winrt::to_hresult()), "failed");
+        return false;
+    }
 }
 inline void RequireMaterialCaptureAccess(bool fresh = false) {
     RequireCapturePermission([fresh] { return MaterialCaptureAccessStatus(fresh); },

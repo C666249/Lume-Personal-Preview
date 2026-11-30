@@ -8,7 +8,7 @@ import {todayTodoPage,todayTodoNotice,todayTodoStatus} from '../today-todo.js';
 
 const message=(fields={})=>({version:1,type:'todayTodo-state',enabled:false,running:false,locked:false,
   material:'liquid-glass',materialStatus:'inactive',loadStatus:'fresh',error:'',width:320,height:152,
-  result:'snapshot',saved:false,...fields});
+  result:'snapshot',saved:false,color:'#2c2c2e',...fields});
 
 test('a widget the desktop layer refused reports its own error',()=>{
   assert.equal(validHostMessage(message({error:'layer'})),true);

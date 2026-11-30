@@ -1,6 +1,7 @@
 import {USER_ICON_PATH} from './icons.js';
 import {syncSettingsControlBusy} from './settings-frame.js';
 import {validAccountState,validAccountName} from './settings-account-protocol.js';
+import {localizeChinese} from './localization.js';
 
 export {validAccountState as isAccountSnapshot};
 
@@ -33,6 +34,9 @@ const text={
     expires:'Valid until',remaining:'Remaining',expired:'VIP expired',saving:'Working...',saved:'Profile saved',fallbackName:'Lume user',
   },
 };
+text['zh-TW']=Object.fromEntries(Object.entries(text['zh-CN']).map(([key,value])=>[
+  key,localizeChinese(value,'zh-TW'),
+]));
 // 原生 error 字段也携带本地退出成功的状态码，不代表服务端撤销。
 const statusMessages={
   'local-logout':['已退出此设备的登录。','Signed out on this device.'],
@@ -72,7 +76,8 @@ const aliases={
 export function accountErrorMessage(code,language='zh-CN') {
   if(!code) return '';
   const key=String(code).toLowerCase().replaceAll('_','-');
-  return (statusMessages[key] || errors[aliases[key] || key] || errors.unknown)[language==='en'?1:0];
+  const message=(statusMessages[key] || errors[aliases[key] || key] || errors.unknown)[language==='en'?1:0];
+  return language==='zh-TW'?localizeChinese(message,'zh-TW'):message;
 }
 export function normalizeDisplayName(value) {
   // 先查原始控制字符，避免 trim 把换行隐藏；长度和 Unicode 验证复用协议。
@@ -126,7 +131,7 @@ export function mountAccount(host,{bridge,language='zh-CN',onBusyChange=()=>{}}=
   let state={revision:-1,status:'restoring',busy:false,error:'',profile:null};
   let pending=null,draft='',dirty=false,localError='',saved=false,disposed=false,failedAvatar='';
   let lastBusy=null;
-  language=language==='en'?'en':'zh-CN';
+  language=['en','zh-TW'].includes(language)?language:'zh-CN';
   const busy=()=>state.busy || !!pending || state.status==='restoring';
   function render() {
     if(disposed) return null;
@@ -165,7 +170,7 @@ export function mountAccount(host,{bridge,language='zh-CN',onBusyChange=()=>{}}=
       `${t.expires}: ${expiry.toLocaleString(language,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}`:t.unknownExpiry):'';
     const minutes=validExpiry?Math.floor((expiry.getTime()-Date.now())/60000):0;
     $('[data-account-remaining]').textContent=p?.vip && validExpiry?(minutes<=0?t.expired:
-      `${t.remaining}: ${language==='en'?`${Math.floor(minutes/1440)}d ${Math.floor(minutes%1440/60)}h`:`${Math.floor(minutes/1440)} 天 ${Math.floor(minutes%1440/60)} 小时`}`):'';
+      `${t.remaining}: ${language==='en'?`${Math.floor(minutes/1440)}d ${Math.floor(minutes%1440/60)}h`:localizeChinese(`${Math.floor(minutes/1440)} 天 ${Math.floor(minutes%1440/60)} 小时`,language)}`):'';
     if(field.value!==draft) field.value=draft;
     field.setAttribute('aria-label',t.name);
     syncSettingsControlBusy(field,busy() || !p);
@@ -238,7 +243,7 @@ export function mountAccount(host,{bridge,language='zh-CN',onBusyChange=()=>{}}=
   render();
   return {
     render,handleMessage,
-    setLanguage(value) {if(disposed)return;language=value==='en'?'en':'zh-CN';render();},
+    setLanguage(value) {if(disposed)return;language=['en','zh-TW'].includes(value)?value:'zh-CN';render();},
     requestSnapshot:()=>request('snapshot'),
     login:()=>request('login'),cancelLogin:()=>request('cancelLogin'),
     logout:()=>request('logout'),refresh:()=>request('refresh'),

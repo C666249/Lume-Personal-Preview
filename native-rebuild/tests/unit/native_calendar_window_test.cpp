@@ -4,6 +4,7 @@
 #include "platform/windows/calendar_runtime.h"
 #include "platform/windows/widget_ui/widget_snap_protocol.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "todo_test_support.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -41,7 +42,7 @@ DayToolInfo DayTool(HWND tooltip,HWND owner,std::size_t index) {
     return {info.rect,text};
 }
 void CheckDayTooltips() {
-    calendar::Preferences prefs;prefs.enabled=true;prefs.material=calendar::Material::FrostedGlass;prefs.theme=calendar::Theme::Split;
+    calendar::Preferences prefs;prefs.enabled=true;prefs.theme=calendar::Theme::Split;prefs.ActiveAppearance().material=calendar::Material::FrostedGlass;
     NativeCalendarWindow window(GetModuleHandleW(nullptr),[](calendar::Action){},[]{},[]{return calendar::Date{2026,9,27};});
     Check(window.Configure(prefs)&&window.Start(),"day tooltip calendar starts");
     const auto hwnd=window.Handle(),tooltip=DayTooltip(hwnd);
@@ -115,6 +116,7 @@ public:
     explicit InputIsolation(HWND window):window_(window),wasTopmost_((GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0){
         tracing_=std::getenv("LUME_CALENDAR_INPUT_TRACE")!=nullptr;
         Check(SetWindowSubclass(window_,Trace,79,reinterpret_cast<DWORD_PTR>(this))!=FALSE,"guard input-isolation window ordering");
+        desktop_level::PlacementScope placement(window_);
         if(tracing_)Log("before topmost");
         Check(SetWindowPos(window_,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,
             "isolate own OS input window above unrelated desktop overlays");
@@ -153,6 +155,7 @@ private:
             // within the band so the month popup remains above its owner.
             // Real clicks must still activate the target and acquire focus.
             self.repairing_=true;
+            desktop_level::PlacementScope placement(window);
             Check(SetWindowPos(window,HWND_TOPMOST,0,0,0,0,
                 SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,"restore the isolated input band");
             Check(SetWindowPos(window,HWND_TOP,0,0,0,0,
@@ -275,6 +278,293 @@ void Capture(HWND window,const char* name) {
     Check(std::any_of(frame.pixels.begin(),frame.pixels.end(),[](auto p){return (p&0xffffff)!=0;}),"own window capture contains pixels");
     Save(frame,name); SelectObject(dc,old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(window,screen);
 }
+void CheckIslandTheme() {
+    CalendarRenderer renderer;Check(renderer.Initialize(),"island renderer initializes");
+    calendar::Preferences prefs;prefs.enabled=true;prefs.theme=calendar::Theme::Island;
+    calendar::CalendarModel model({2026,11,28},calendar::Theme::Island);
+    CalendarRenderState view;view.weather={true,false,true,true,15,4,16,3,L"阴"};
+    for(const auto size:{std::pair<int,int>{480,260},{320,240},{820,500}})for(unsigned dpi:{96u,144u}) {
+        prefs.Active()->width=size.first;prefs.Active()->height=size.second;
+        CalendarBitmap frame;CalendarLayout layout;
+        Check(renderer.Render(prefs,model,dpi,frame,view,&layout),"island theme renders");
+        Check(frame.width==static_cast<unsigned>(MulDiv(size.first,static_cast<int>(dpi),96))&&frame.height==static_cast<unsigned>(MulDiv(size.second,static_cast<int>(dpi),96)),"island DPI dimensions");
+        Check(frame.pixels.front()==0,"island corners transparent");
+        Check(layout.create.width==0&&layout.list.width==0,"island does not reintroduce removed buttons");
+        const auto index=static_cast<std::size_t>(std::find_if(model.Grid().begin(),model.Grid().end(),[](const auto& cell){return cell.currentMonth&&cell.date.day==28;})-model.Grid().begin());
+        const auto r=layout.cells[index];
+        Check(layout.HitTest(r.x+r.width/2,r.y+r.height/2).day==static_cast<int>(index),"island day hit corresponds to visible grid");
+        if(dpi==96)Save(frame,("island-"+std::to_string(size.first)+"x"+std::to_string(size.second)).c_str());
+    }
+    prefs.Active()->width=480;prefs.Active()->height=260;
+    CalendarBitmap withWeather,withoutWeather,light;
+    Check(renderer.Render(prefs,model,96,withWeather,view),"island sample with real weather fields");
+    view.weather={};Check(renderer.Render(prefs,model,96,withoutWeather,view)&&withWeather.pixels!=withoutWeather.pixels,"missing weather renders unavailable state");Save(withoutWeather,"island-no-weather");
+    prefs.ActiveAppearance().textColor={0x1d1d1f,255};prefs.ActiveAppearance().panelColor={0xffffff,255};prefs.ActiveAppearance().highlightColor={0x3488ff,255};
+    Check(renderer.Render(prefs,model,96,light,view)&&light.pixels!=withoutWeather.pixels,"island palette is customizable");Save(light,"island-custom-colors");
+    const auto original=model.Selected();
+    model.StepMonth(1);
+    Check(model.BrowseAnchor().month==12&&model.Selected()==original,"island month navigation keeps the selected date until a day is chosen");
+    Check(renderer.Render(prefs,model,96,light,view),"island browsed month renders");
+    {
+        const auto floorAlpha=[](const CalendarBitmap& frame){return frame.pixels[10*frame.width+frame.width/2]>>24;};
+        Check(floorAlpha(light)==255,"island solid panel draws an opaque background");
+        for(const auto material:{calendar::Material::LiquidGlass,calendar::Material::FrostedGlass}){
+            prefs.ActiveAppearance().material=material;view.materialReady=true;
+            CalendarBitmap glass;
+            Check(renderer.Render(prefs,model,96,glass,view)&&floorAlpha(glass)==1,
+                "island glass foreground preserves hit testing without painting an opaque background over native material");
+        }
+    }
+}
+void CheckIslandInteraction() {
+    const calendar::Date today{2026,11,28};
+    calendar::Preferences prefs;prefs.enabled=true;prefs.theme=calendar::Theme::Island;
+    prefs.Active()->width=320;prefs.Active()->height=240;
+    NativeCalendarWindow window(GetModuleHandleW(nullptr),[](calendar::Action){},[]{},[&]{return today;});
+    Check(window.Configure(prefs)&&window.Start(),"style four native window starts at minimum size");
+    const auto hwnd=window.Handle();
+    const auto dpi=GetDpiForWindow(hwnd);
+    const auto point=[&](CalendarRect r){
+        return POINT{static_cast<LONG>(std::lround((r.x+r.width/2)*dpi/96)),
+            static_cast<LONG>(std::lround((r.y+r.height/2)*dpi/96))};
+    };
+    const auto click=[&](CalendarRect r){
+        const auto p=point(r);
+        SendMessageW(hwnd,WM_LBUTTONDOWN,0,MAKELPARAM(p.x,p.y));
+        SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(p.x,p.y));
+    };
+    const auto key=[&](WPARAM code){SendMessageW(hwnd,WM_KEYDOWN,code,0);};
+    const auto wheel=[&](int ticks,CalendarRect target){
+        auto p=point(target);ClientToScreen(hwnd,&p);
+        SendMessageW(hwnd,WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(ticks)),MAKELPARAM(p.x,p.y));
+    };
+    Check(window.Layout().islandToday.width==0,"today action is hidden in the initial state");
+    click(window.Layout().next);
+    Check(window.Model().BrowseAnchor().month==12&&window.Model().Selected()==today,
+        "clicking the next month preserves the date summary");
+    key(VK_TAB);key(VK_RETURN);
+    Check(window.Model().Selected()==calendar::Date{2026,12,1},"tab after the next arrow skips November padding");
+    key(VK_UP);
+    Check(window.Model().Selected()==calendar::Date{2026,12,1},"arrow keys cannot select adjacent-month padding");
+    click(window.Layout().islandToday);
+    Check(window.Model().Selected()==today&&window.Model().BrowseAnchor().month==11,"clicking today resets both date and month");
+    wheel(-WHEEL_DELTA/2,window.Layout().summary);Check(window.Model().BrowseAnchor().month==11,"partial wheel movement waits for a full step");
+    wheel(-WHEEL_DELTA/2,window.Layout().days);
+    Check(window.Model().BrowseAnchor().month==12&&window.Model().Selected()==today,
+        "wheel gestures browse without replacing the selection");
+    key(VK_TAB);key(VK_TAB);key(VK_RETURN);
+    Check(window.Layout().islandToday.width==0&&window.Model().BrowseAnchor().month==11,"today action is reachable via keyboard");
+    for(const int width:{320,640}){
+        prefs.Active()->width=width;
+        Check(window.Configure(prefs,false,true),"style four can resize its low-height calendar");
+        const auto title=window.Layout().title;
+        const auto previous=window.Layout().previous;
+        const CalendarRect blank{title.Right(),title.y,previous.x-title.Right(),title.height};
+        const auto blankPoint=point(blank);
+        Check(window.Layout().HitTest(blank.x+blank.width/2,blank.y+blank.height/2).kind==CalendarHitKind::Blank,
+            "space between the measured title and navigation remains draggable");
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(blankPoint.x,blankPoint.y));
+        Check(GetCapture()==hwnd&&!window.Picker().IsOpen(),"blank header enters the normal window drag");
+        wheel(WHEEL_DELTA,blank);
+        Check(window.Model().BrowseAnchor().month==11,"captured drag does not change month");
+        SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(blankPoint.x,blankPoint.y));
+        wheel(WHEEL_DELTA,blank);
+        Check(window.Model().BrowseAnchor().month==10&&window.Model().Selected()==today,"blank header accepts wheel with no selection change");
+        wheel(-WHEEL_DELTA,window.Layout().summary);
+        const auto titlePoint=point(window.Layout().title);
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(titlePoint.x,titlePoint.y));
+        Check(!window.Picker().IsOpen(),"pressing the title waits for release");
+        SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(blankPoint.x,blankPoint.y));
+        Check(!window.Picker().IsOpen(),"releasing a title press outside the text does not open the picker");
+        click(window.Layout().title);
+        Check(window.Picker().IsOpen()&&window.Layout().picker.height==203,"low-height month picker opens at its full compact height");
+        const auto picker=window.Picker().Handle();
+        const auto pickerWidth=window.Layout().picker.width;
+        SendMessageW(picker,WM_LBUTTONDOWN,0,MAKELPARAM(std::lround(pickerWidth/2*dpi/96),std::lround(177.f*dpi/96)));
+        Check(!window.Picker().IsOpen(),"month picker footer can be clicked at low height");
+    }
+
+    for(const auto material:{calendar::Material::LiquidGlass,calendar::Material::FrostedGlass}){
+        prefs.ActiveAppearance().material=material;
+        const auto previousFrames=window.MaterialStatus().frames;
+        Check(window.Configure(prefs)&&window.Handle()==hwnd,"style four switches native glass in place");
+        for(int n=0;n<100&&window.MaterialStatus().frames<=previousFrames;++n)PumpFor(50);
+        Check(window.MaterialState()==WidgetMaterialState::Ready&&window.MaterialStatus().frames>previousFrames,
+            "style four selected glass presents an actual native frame");
+        click(window.Layout().title);
+        Check(window.Picker().IsOpen()&&window.Picker().MaterialReady(),"style four month picker inherits ready glass");
+        key(VK_ESCAPE);
+    }
+    prefs.ActiveAppearance().material=calendar::Material::Solid;
+    Check(window.Configure(prefs)&&window.MaterialState()==WidgetMaterialState::Detached,
+        "style four returns to solid and detaches native glass");
+    const auto islandBounds=window.CurrentBounds();
+    prefs.ActiveAppearance().material=calendar::Material::FrostedGlass;
+    Check(window.Configure(prefs),"style four stores frosted glass");
+    prefs.theme=calendar::Theme::Todo;
+    prefs.Active()->width=700;
+    prefs.Active()->height=450;
+    Check(window.Configure(prefs)&&window.MaterialState()==WidgetMaterialState::Detached&&
+        window.CurrentBounds().width==700&&window.CurrentBounds().height==450,
+        "style three uses its own solid material and dimensions");
+    prefs.theme=calendar::Theme::Island;
+    Check(window.Configure(prefs)&&window.CurrentBounds().width==islandBounds.width&&window.CurrentBounds().height==islandBounds.height,
+        "returning to style four restores its dimensions");
+    for(int n=0;n<100&&window.MaterialState()!=WidgetMaterialState::Ready;++n)PumpFor(50);
+    Check(window.MaterialState()==WidgetMaterialState::Ready,"returning to style four restores its glass material");
+}
+void CheckIslandWheelInput() {
+    const calendar::Date today{2026,11,28};
+    calendar::Preferences prefs;prefs.enabled=true;prefs.theme=calendar::Theme::Island;
+    NativeCalendarWindow window(GetModuleHandleW(nullptr),[](calendar::Action){},[]{},[&]{return today;});
+    Check(window.Configure(prefs)&&window.Start(),"style four starts for queued wheel input");
+    const auto hwnd=window.Handle();
+    InputIsolation isolation(hwnd);
+    const auto dpi=GetDpiForWindow(hwnd);
+    POINT original{};Check(GetCursorPos(&original)!=FALSE,"read input fixture cursor");
+    struct CursorRestore {POINT point;~CursorRestore(){SetCursorPos(point.x,point.y);}} restore{original};
+    const auto screenPoint=[&](CalendarRect r) {
+        POINT p{static_cast<LONG>(std::lround((r.x+r.width/2)*dpi/96)),
+            static_cast<LONG>(std::lround((r.y+r.height/2)*dpi/96))};
+        ClientToScreen(hwnd,&p);
+        return p;
+    };
+    const auto atPoint=[&](POINT p) {
+        WaitPointTarget(hwnd,p,"owned native calendar receives input at the intended point");
+        Check(SetCursorPos(p.x,p.y)!=FALSE,"place the cursor over the owned calendar");
+    };
+    const auto blank=[&] {
+        const auto& l=window.Layout();
+        return CalendarRect{l.title.Right(),l.title.y,l.previous.x-l.title.Right(),l.title.height};
+    };
+    atPoint(screenPoint(window.Layout().cells[19]));
+    INPUT click[2]{};
+    click[0].type=click[1].type=INPUT_MOUSE;
+    click[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;
+    click[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+    DeliverInput(hwnd,click);
+    Check(GetForegroundWindow()==hwnd,"an actual click activates the owned calendar for wheel routing");
+    if(window.Layout().islandToday.width>0){
+        atPoint(screenPoint(window.Layout().islandToday));
+        DeliverInput(hwnd,click);
+    }
+    const auto before=window.CurrentBounds();
+    const auto dragStart=screenPoint(blank());
+    atPoint(dragStart);
+    Check(SendInput(1,&click[0],sizeof(INPUT))==1,"queue blank-header drag press");
+    const auto capturedBy=GetTickCount64()+1000;
+    while(GetCapture()!=hwnd&&GetTickCount64()<capturedBy){Pump();Sleep(5);}
+    if(GetCapture()!=hwnd){
+        SendInput(1,&click[1],sizeof(INPUT));Pump();
+        Check(false,"blank-header press captures the calendar for dragging");
+    }
+    INPUT drag[2]{};
+    drag[0].type=INPUT_MOUSE;drag[0].mi.dwFlags=MOUSEEVENTF_MOVE;drag[0].mi.dx=-40;drag[0].mi.dy=30;
+    drag[1]=click[1];
+    Check(SendInput(2,drag,sizeof(INPUT))==2,"queue the blank-header move and release");
+    const auto draggedBy=GetTickCount64()+1000;
+    while(GetCapture()==hwnd&&GetTickCount64()<draggedBy){Pump();Sleep(5);}
+    const auto after=window.CurrentBounds();
+    Check(GetCapture()!=hwnd&&!window.Picker().IsOpen()&&(before.x!=after.x||before.y!=after.y),
+        "queued input moves the window from the blank header");
+    const auto scroll=[&](CalendarRect r,int delta,int expectedMonth){
+        atPoint(screenPoint(r));
+        INPUT wheel{};wheel.type=INPUT_MOUSE;wheel.mi.dwFlags=MOUSEEVENTF_WHEEL;wheel.mi.mouseData=static_cast<DWORD>(delta);
+        Check(SendInput(1,&wheel,sizeof(wheel))==1,"queue real Windows wheel input");
+        const auto until=GetTickCount64()+1000;
+        while(window.Model().BrowseAnchor().month!=expectedMonth&&GetTickCount64()<until){Pump();Sleep(5);}
+        Check(window.Model().BrowseAnchor().month==expectedMonth&&window.Model().Selected()==today,
+              "queued wheel browses the calendar and keeps the selection");
+    };
+    scroll(window.Layout().days,-WHEEL_DELTA,12);
+    scroll(window.Layout().summary,WHEEL_DELTA,11);
+    scroll(blank(),-WHEEL_DELTA,12);
+    std::cout<<"Windows queued drag and wheel passed over dates, summary and blank header\n";
+}
+void CheckHeaderActions() {
+    CalendarRenderer renderer;Check(renderer.Initialize(),"header renderer initializes");
+    todo_test::Utc time;
+    for(auto theme:{calendar::Theme::Spacious,calendar::Theme::Split,calendar::Theme::Todo}) {
+        calendar::Preferences prefs;prefs.enabled=true;prefs.theme=theme;prefs.ActiveAppearance().material=calendar::Material::Solid;
+        calendar::CalendarModel model({2026,11,28});model.SetTheme(theme);
+        CalendarBitmap bitmap;CalendarLayout layout;
+        Check(renderer.Render(prefs,model,96,bitmap,{},&layout),"header renders");
+        Save(bitmap,(std::string(calendar::ThemeName(theme))+"-header-cleanup").c_str());
+        if(theme==calendar::Theme::Todo) {
+            Check(layout.create.width>0&&layout.HitTest(layout.create.x+1,layout.create.y+1).kind==CalendarHitKind::Create,
+                "todo theme retains its visible add action");
+            continue;
+        }
+        Check(layout.create.width==0&&layout.list.width==0,"classic and spacious omit both header actions");
+        NativeCalendarWindow window(GetModuleHandleW(nullptr),[](calendar::Action){},[]{},[]{return calendar::Date{2026,11,28};});
+        CalendarTodoPort port{&time,[]{return todo::RepositorySnapshot{};},[](const todo::Command&){return todo::CommandResult{};},
+            []{return todo_test::At(2026,11,28,12);},{}};
+        window.BindTodos(port);
+        Check(window.Configure(prefs)&&window.Start(),"header keyboard window starts with todo actions available");Pump();
+        const auto hwnd=window.Handle();
+        // Start from no logical focus, visit the 3 month controls and 42 dates,
+        // then wrap directly to Previous instead of the removed Create action.
+        for(int i=0;i<46;++i)SendMessageW(hwnd,WM_KEYDOWN,VK_TAB,0);
+        SendMessageW(hwnd,WM_KEYDOWN,VK_RETURN,0);
+        Check(!window.TodoEditor().IsOpen()&&window.Model().BrowseAnchor().month==10,
+            "Tab skips removed actions even when todo service is available");
+        window.Stop();
+    }
+}
+void CheckCompactSize() {
+    CalendarRenderer renderer;Check(renderer.Initialize(),"compact renderer initializes");
+    for(auto theme:{calendar::Theme::Spacious,calendar::Theme::Split,calendar::Theme::Todo}) {
+        calendar::Preferences prefs;prefs.enabled=true;prefs.theme=theme;prefs.ActiveAppearance().material=calendar::Material::Solid;
+        calendar::CalendarModel model({2026,11,28});model.SetTheme(theme);
+        for(int width:{320,640})for(unsigned dpi:{96u,144u,192u}) {
+            prefs.Active()->width=width;prefs.Active()->height=240;
+            CalendarBitmap bitmap;CalendarLayout layout;
+            Check(renderer.Render(prefs,model,dpi,bitmap,{},&layout),"compact theme renders at minimum height");
+            Check(bitmap.width==static_cast<unsigned>(MulDiv(width,static_cast<int>(dpi),96))&&
+                bitmap.height==static_cast<unsigned>(MulDiv(240,static_cast<int>(dpi),96)),"compact renderer keeps rectangular DIP dimensions");
+            Check(!bitmap.pixels.empty()&&bitmap.pixels.front()==0&&
+                std::any_of(bitmap.pixels.begin(),bitmap.pixels.end(),[](auto pixel){return pixel!=0;}),
+                "compact renderer contains content and transparent rounded corners");
+            Check(layout.content.width>0&&layout.content.height>0&&layout.content.Right()<=width+.1f&&
+                layout.content.Bottom()<=240.1f,"compact layout stays within the short window");
+            if(dpi==96)Save(bitmap,(std::string(calendar::ThemeName(theme))+"-compact-"+std::to_string(width)+"x240").c_str());
+        }
+        prefs.Active()->width=640;prefs.Active()->height=320;
+        std::vector<calendar::Action> actions;
+        NativeCalendarWindow window(GetModuleHandleW(nullptr),[&](calendar::Action action){actions.push_back(action);},[]{},[]{return calendar::Date{2026,11,28};});
+        Check(window.Configure(prefs)&&window.Start(),"compact resize window starts");Pump();
+        const auto hwnd=window.Handle();const auto actualDpi=GetDpiForWindow(hwnd);
+        RECT original{};GetWindowRect(hwnd,&original);
+        for(unsigned dpi:{96u,144u,192u}) {
+            RECT suggested=original;
+            SendMessageW(hwnd,WM_DPICHANGED,MAKELONG(dpi,dpi),reinterpret_cast<LPARAM>(&suggested));
+            MINMAXINFO limits{};SendMessageW(hwnd,WM_GETMINMAXINFO,0,reinterpret_cast<LPARAM>(&limits));
+            const int minWidth=MulDiv(320,static_cast<int>(dpi),96),minHeight=MulDiv(240,static_cast<int>(dpi),96);
+            std::cout<<"compact DPI probe requested="<<dpi<<" actual="<<actualDpi<<" minimum="<<limits.ptMinTrackSize.x<<'x'<<limits.ptMinTrackSize.y<<" expected="<<minWidth<<'x'<<minHeight<<'\n';
+            Check(limits.ptMinTrackSize.x==minWidth&&limits.ptMinTrackSize.y==minHeight,
+                "minimum track size converts 320x240 DIP at each DPI");
+            for(WPARAM edge:{static_cast<WPARAM>(WMSZ_TOPLEFT),static_cast<WPARAM>(WMSZ_BOTTOMRIGHT)}) {
+                RECT proposed{original.left,original.top,original.left+100,original.top+100};
+                SendMessageW(hwnd,WM_SIZING,edge,reinterpret_cast<LPARAM>(&proposed));
+                Check(proposed.right-proposed.left==minWidth&&proposed.bottom-proposed.top==minHeight,
+                    "resize clamps width and height independently at each DPI");
+            }
+        }
+        SendMessageW(hwnd,WM_DPICHANGED,MAKELONG(actualDpi,actualDpi),reinterpret_cast<LPARAM>(&original));Pump();
+        actions.clear();SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0);
+        Check(SetWindowPos(hwnd,nullptr,0,0,MulDiv(320,static_cast<int>(actualDpi),96),MulDiv(240,static_cast<int>(actualDpi),96),
+            SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE)!=FALSE,"resize actual calendar to compact rectangle");
+        SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0);
+        Check(!actions.empty()&&actions.back().type==calendar::ActionType::Bounds&&
+            actions.back().width==320&&actions.back().height==240,"resize commits 240 DIP instead of restoring the old 320 minimum");
+        const auto saved=actions.back();window.Stop();
+        *prefs.Active()={saved.value,saved.secondary,saved.width,saved.height,true};
+        Check(window.Configure(prefs)&&window.Start(),"compact saved profile restarts");Pump();
+        const auto restored=window.CurrentBounds();
+        Check(restored.width==320&&restored.height==240,"restart preserves the compact rectangular profile");
+        window.Stop();
+    }
+}
 struct PopupProbe { HWND owner=nullptr; unsigned count=0; bool stop=false; NativeCalendarWindow* window=nullptr; } probe;
 BOOL CALLBACK CancelOwnPopup(HWND h,LPARAM) {
     DWORD pid=0; GetWindowThreadProcessId(h,&pid); wchar_t cls[80]{}; GetClassNameW(h,cls,80);
@@ -288,7 +578,22 @@ int main(int argc,char** argv) {
  try {
     const bool inputProbe=argc==2&&std::string(argv[1])=="--input-probe";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    calendar::Preferences prefs; prefs.enabled=true;prefs.material=calendar::Material::FrostedGlass;
+    if(argc==2&&std::string(argv[1])=="--island-theme") {
+        CheckIslandTheme();CheckIslandInteraction();
+        std::cout<<"Island calendar layout, weather, colors, DPI, interactions and glass passed\n";return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--island-wheel-input") {
+        CheckIslandWheelInput();return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--header-actions") {
+        CheckHeaderActions();std::cout<<"Calendar header action visibility and keyboard navigation passed\n";return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--compact-size") {
+        CheckCompactSize();std::cout<<"Compact calendar rendering, DPI resize limits and saved bounds passed\n";return 0;
+    }
+    calendar::Preferences prefs; prefs.enabled=true;prefs.ActiveAppearance().material=calendar::Material::FrostedGlass;
+    // The geometry below is written for the 820x500 reference size.
+    for(auto& profile:prefs.profiles){profile.width=820;profile.height=500;}
     calendar::CalendarModel model({2026,9,25});
     CalendarRenderer renderer; Check(renderer.Initialize(),"system font renderer initializes");
     if(!inputProbe)CheckDayTooltips();
@@ -296,7 +601,7 @@ int main(int argc,char** argv) {
     if(const char* dir=std::getenv("LUME_CALENDAR_PROBE_OUTPUT")){std::filesystem::create_directories(dir);layoutJson.open(std::filesystem::path(dir)/"native-layout.json");layoutJson<<"{\"fixedDate\":\"2026-09-25\",\"results\":[";}
     bool firstLayout=true;
     for(auto theme:{calendar::Theme::Spacious,calendar::Theme::Split}) {
-      prefs.theme=theme; model.SetTheme(theme);
+      prefs.theme=theme; prefs.ActiveAppearance().material=calendar::Material::FrostedGlass; model.SetTheme(theme);
       for(unsigned dpi:{96u,144u,192u}) {
         CalendarBitmap frame; Check(renderer.Render(prefs,model,dpi,frame),"renderer produces both themes at DPI");
         Check(frame.width==820*dpi/96&&frame.height==500*dpi/96,"DPI bitmap dimensions");
@@ -321,9 +626,9 @@ int main(int argc,char** argv) {
     CalendarBitmap white,red;
     prefs.theme=calendar::Theme::Spacious;model.SetTheme(prefs.theme);
     Check(renderer.Render(prefs,model,96,white),"default colors render");
-    prefs.textColor={0xff0000,128};prefs.highlightColor={0x00ff00,128};
+    prefs.ActiveAppearance().textColor={0xff0000,128};prefs.ActiveAppearance().highlightColor={0x00ff00,128};
     Check(renderer.Render(prefs,model,96,red)&&red.pixels!=white.pixels,"text and highlight RGBA change rendered pixels");
-    prefs.textColor={0xffffff,255};prefs.highlightColor={0x0a84ff,255};
+    prefs.ActiveAppearance().textColor={0xffffff,255};prefs.ActiveAppearance().highlightColor={0x0a84ff,255};
     prefs.theme=calendar::Theme::Spacious;
     std::vector<calendar::Action> actions; NativeCalendarWindow* active=nullptr;
     NativeCalendarWindow window(GetModuleHandleW(nullptr),[&](calendar::Action a){ actions.push_back(a); if(a.type==calendar::ActionType::Enable&&!a.value) active->Stop(); },[]{});
@@ -497,7 +802,7 @@ int main(int argc,char** argv) {
     Check(runtime.Apply(prefs)&&runtime.IsRunning(),"runtime start"); runtime.Shutdown();
     Check(runtime.Apply(prefs)&&runtime.IsRunning(),"runtime restart after Shutdown"); prefs.enabled=false;
     Check(runtime.Apply(prefs)&&!runtime.IsRunning(),"runtime disabled"); runtime.Shutdown();
-    calendar::Preferences initial;initial.enabled=true;initial.material=calendar::Material::FrostedGlass;
+    calendar::Preferences initial;initial.enabled=true;initial.ActiveAppearance().material=calendar::Material::FrostedGlass;
     calendar::CalendarController* controller=nullptr;unsigned writes=0;
     NativeCalendarRuntime failedSave(GetModuleHandleW(nullptr),[&](calendar::Action a){controller->Handle(a);},[]{});
     calendar::CalendarController failing(initial,failedSave,[&](const calendar::Preferences&){++writes;return false;});controller=&failing;
@@ -506,7 +811,7 @@ int main(int argc,char** argv) {
     Check(writes==1&&failing.Error()==calendar::ControllerError::Save,"failed initial save does not create posted reentry loop");
     auto beforeBounds=failedSave.CurrentBounds();
     Check(!failing.Handle({calendar::ActionType::Bounds,beforeBounds.x-31,beforeBounds.y+17,640,420}),"failed save rejects changed bounds");
-    auto restored=failedSave.CurrentBounds();Check(restored.x==beforeBounds.x&&restored.y==beforeBounds.y&&restored.width==820&&restored.height==500,"actual controller save failure restores size and position");
+    auto restored=failedSave.CurrentBounds();Check(restored.x==beforeBounds.x&&restored.y==beforeBounds.y&&restored.width==beforeBounds.width&&restored.height==beforeBounds.height,"actual controller save failure restores size and position");
     failing.Shutdown();
     calendar::Preferences offscreen;offscreen.enabled=true;offscreen.Active()->hasPosition=true;offscreen.Active()->x=-20000;offscreen.Active()->y=-20000;
     NativeCalendarRuntime resetRuntime(GetModuleHandleW(nullptr),[](calendar::Action){},[]{});calendar::Preferences saved;
@@ -517,7 +822,11 @@ int main(int argc,char** argv) {
     Check(resetController.Handle({calendar::ActionType::Reset}),"same-theme reset");
     Check(resetRuntime.CurrentBounds().x==-20000&&saved.Active()->x==-20000&&saved.Active()->y==-20000,"same-theme reset preserves current physical position");
     Check(resetController.Handle({calendar::ActionType::SelectTheme,1})&&resetController.Handle({calendar::ActionType::Bounds,-15000,-16000,640,400}),"split moves offscreen");
-    Check(resetController.Handle({calendar::ActionType::Reset})&&resetRuntime.CurrentBounds().x==-15000&&resetRuntime.CurrentBounds().y==-16000&&saved.Active()->x==-15000,"cross-theme reset retains live position without clamp");
+    Check(resetController.Handle({calendar::ActionType::TextColor,0x134567,255}),"split records its own foreground");
+    Check(resetController.Handle({calendar::ActionType::Reset})&&saved.theme==calendar::Theme::Split&&
+        resetRuntime.CurrentBounds().x==-15000&&resetRuntime.CurrentBounds().y==-16000&&saved.Active()->x==-15000&&
+        saved.Active()->width==calendar::kCompactWidth&&saved.TextColor().rgb==0xffffff,
+        "split reset restores only its own size and appearance at the live position");
     resetController.Shutdown();
     calendar::Preferences rollbackPrefs;rollbackPrefs.enabled=true;rollbackPrefs.theme=calendar::Theme::Split;rollbackPrefs.Active()->hasPosition=true;rollbackPrefs.Active()->x=-20000;rollbackPrefs.Active()->y=-20000;
     bool acceptSave=true;NativeCalendarRuntime rollbackRuntime(GetModuleHandleW(nullptr),[](calendar::Action){},[]{});
@@ -525,7 +834,9 @@ int main(int argc,char** argv) {
     Check(rollbackController.Restore(),"rollback scenario initial clamped window");const auto initialClamped=rollbackRuntime.CurrentBounds();acceptSave=false;
     Check(!rollbackController.Handle({calendar::ActionType::SelectTheme,0})&&rollbackRuntime.CurrentBounds().x==initialClamped.x&&rollbackRuntime.CurrentBounds().y==initialClamped.y,"failed theme change restores actual initially clamped position");
     acceptSave=true;Check(rollbackController.Handle({calendar::ActionType::Bounds,-15000,-16000,640,400}),"prepare offscreen rollback bounds");acceptSave=false;
-    Check(!rollbackController.Handle({calendar::ActionType::Reset})&&rollbackRuntime.CurrentBounds().x==-15000&&rollbackRuntime.CurrentBounds().y==-16000&&rollbackRuntime.CurrentBounds().width==640,"failed cross-theme Reset restores offscreen geometry");
+    Check(!rollbackController.Handle({calendar::ActionType::Reset})&&rollbackController.Snapshot().theme==calendar::Theme::Split&&
+        rollbackRuntime.CurrentBounds().x==-15000&&rollbackRuntime.CurrentBounds().y==-16000&&rollbackRuntime.CurrentBounds().width==640,
+        "failed Split reset restores offscreen geometry and the selected style");
     Check(!rollbackController.Handle({calendar::ActionType::SelectTheme,0})&&rollbackRuntime.CurrentBounds().x==-15000&&rollbackRuntime.CurrentBounds().y==-16000,"failed cross-theme selection restores offscreen geometry");
     Check(!rollbackController.Handle({calendar::ActionType::Enable,0})&&rollbackRuntime.IsRunning()&&rollbackRuntime.CurrentBounds().x==-15000,"failed disable restarts at prior actual position");
     rollbackController.Shutdown();
@@ -555,7 +866,7 @@ int main(int argc,char** argv) {
     {
       calendar::CalendarController* dragController=nullptr;bool saveDrag=true;
       NativeCalendarRuntime crossing(GetModuleHandleW(nullptr),[&](calendar::Action a){dragController->Handle(a);},[]{});
-      calendar::Preferences cp;cp.enabled=true;cp.material=calendar::Material::FrostedGlass;cp.Active()->hasPosition=true;cp.Active()->x=100;cp.Active()->y=100;cp.Active()->width=320;cp.Active()->height=320;
+      calendar::Preferences cp;cp.enabled=true;cp.ActiveAppearance().material=calendar::Material::FrostedGlass;cp.Active()->hasPosition=true;cp.Active()->x=100;cp.Active()->y=100;cp.Active()->width=320;cp.Active()->height=320;
       calendar::CalendarController cc(cp,crossing,[&](const calendar::Preferences&){return saveDrag;});dragController=&cc;Check(cc.Restore(),"cross-DPI drag source");
       const auto stable=crossing.CurrentBounds();SendMessageW(crossing.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,2));
       RECT crossingRect{stable.x+100,stable.y+100,stable.x+580,stable.y+580};SendMessageW(crossing.Handle(),WM_DPICHANGED,MAKELONG(144,144),reinterpret_cast<LPARAM>(&crossingRect));Pump();saveDrag=false;

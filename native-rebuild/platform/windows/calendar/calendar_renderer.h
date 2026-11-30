@@ -8,9 +8,17 @@
 #include <vector>
 namespace lume::platform::windows {
 struct CalendarBitmap { unsigned width=0,height=0; std::vector<std::uint32_t> pixels; };
+struct CalendarWeather {
+    bool available=false,failed=false,isDay=true,hasRange=false;
+    int temperature=0,low=0,high=0,code=0;
+    std::wstring condition;
+};
 struct CalendarRenderState {
+    CalendarWeather weather;
     int focus=-1; bool keyboardFocus=false,pickerVisible=false; unsigned alignedEdges=0; int hover=-1;
     bool agendaOpen=false,todoAvailable=false,materialReady=false;
+    // Whose corner radius the panel takes (glass_scope.h); 3 is the calendar's own.
+    uint32_t glassScope=3;
     int pressedNavigation=-1;
     float agendaScroll=0;
     // Day/week views of the todo theme: scrolled DIPs, or negative to start near the first event.
@@ -28,7 +36,7 @@ struct CalendarRenderState {
     todo::Millis now=0;
     std::wstring todoStatus;
 };
-struct CalendarPickerRenderState { int year=2026,month=1,focus=3; bool editing=false; std::wstring draft; calendar::Date selected,today; std::size_t caret=0; bool selectAll=false,materialReady=false; };
+struct CalendarPickerRenderState { int year=2026,month=1,focus=3; bool editing=false; std::wstring draft; calendar::Date selected,today; std::size_t caret=0; bool selectAll=false,materialReady=false,opaque=false; };
 // Shared Segoe UI / YaHei UI foreground. WidgetMaterialRuntime composes native
 // glass underneath; this bitmap also remains usable when capture is unavailable.
 // Top-down premultiplied BGRA is suitable for UpdateLayeredWindow.

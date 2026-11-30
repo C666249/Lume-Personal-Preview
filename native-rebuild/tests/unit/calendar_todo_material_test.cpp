@@ -132,7 +132,7 @@ int main(int argc,char**argv) {
     Expect(fallback||stats,"material statistics available");
     LumeMaterialStatisticsData status{};status.size=sizeof(status);
     for(auto material:{lume::calendar::Material::LiquidGlass,lume::calendar::Material::FrostedGlass}) {
-        prefs.material=material;const std::string prefix=material==lume::calendar::Material::LiquidGlass?"liquid":"frosted";
+        prefs.ActiveAppearance().material=material;const std::string prefix=material==lume::calendar::Material::LiquidGlass?"liquid":"frosted";
         Expect(editor.Open(instance,owner,bounds,96,prefs,time,seed,At(2026,9,25,12),{},save),"isolated editor opens");
         Ready(editor.Handle(),fallback);
         Expect(!Shadow(editor.Handle()),"original ready editor has no CSS box shadow");

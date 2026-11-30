@@ -5,8 +5,12 @@
 namespace lume::settings {
 namespace {
 bool ValidClock(const ClockSettings& clock) {
-    if (clock.style != "welfare" && clock.style != "mond" && clock.style != "insideDream") return false;
-    for (const auto& profile : clock.profiles) if (!lume::clock::ValidAppearance(profile)) return false;
+    if (!lume::clock::ValidStyle(clock.style)) return false;
+    for (std::size_t i = 0; i < clock.profiles.size(); ++i) {
+        const auto& profile = clock.profiles[i];
+        if (!lume::clock::ValidAppearance(profile) ||
+            !lume::clock::ValidMaterial(static_cast<lume::clock::Style>(i), profile.material)) return false;
+    }
     return true;
 }
 
@@ -24,11 +28,13 @@ bool Appearance(Reader& reader, clock::Appearance& appearance) {
         else if (key == "alpha") { flag = 16; if (!reader.Integer(appearance.alpha)) return false; }
         else if (key == "customColor") { flag = 32; if (!reader.Boolean(appearance.customColor)) return false; }
         else if (key == "locked") { flag = 64; if (!reader.Boolean(appearance.locked)) return false; }
+        else if (key == "material") { flag = 128; if (!reader.Integer(appearance.material)) return false; }
         else return false;
         if (seen & flag) return false;
         seen |= flag;
     } while (reader.Take(','));
-    return reader.Take('}') && seen == 127 && clock::ValidAppearance(appearance);
+    // "material" arrived later: files written before it keep the profile's default.
+    return reader.Take('}') && (seen | 128u) == 255u && clock::ValidAppearance(appearance);
 }
 
 bool Profiles(Reader& reader, clock::Profiles& profiles) {
@@ -37,13 +43,15 @@ bool Profiles(Reader& reader, clock::Profiles& profiles) {
     do {
         std::string key;
         if (!reader.String(key) || !reader.Take(':')) return false;
-        if (key != "welfare" && key != "mond" && key != "insideDream") return false;
+        if (!clock::ValidStyle(key)) return false;
         const auto index = clock::Index(clock::ParseStyle(key));
         const unsigned flag = 1u << index;
         if ((seen & flag) || !Appearance(reader, profiles[index])) return false;
         seen |= flag;
     } while (reader.Take(','));
-    return reader.Take('}') && seen == 7;
+    // Existing schema 3 files retain their profiles; missing new styles start
+    // with DefaultProfiles(). Only the original three profiles are required.
+    return reader.Take('}') && (seen & 7u) == 7u;
 }
 
 bool Clock(Reader& reader, ClockSettings& clock, bool& legacy) {
@@ -120,7 +128,8 @@ bool JsonSettingsCodec::Encode(const SettingsSnapshot& value, std::string& out) 
         out += ",\"y\":" + std::to_string(p.y) + ",\"scale\":" + std::to_string(p.scale);
         out += ",\"color\":" + std::to_string(p.color) + ",\"alpha\":" + std::to_string(p.alpha);
         out += std::string(",\"customColor\":") + (p.customColor ? "true" : "false");
-        out += std::string(",\"locked\":") + (p.locked ? "true}" : "false}");
+        out += std::string(",\"locked\":") + (p.locked ? "true" : "false");
+        out += ",\"material\":" + std::to_string(p.material) + "}";
     }
     out += "}},\"widgets\":[]}";
     return true;

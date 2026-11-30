@@ -3,8 +3,65 @@
 #include <cmath>
 namespace lume::platform::windows {
 namespace {
+void Cells(CalendarLayout& l,int rows) noexcept {
+    const float column=l.days.width/7,row=l.days.height/static_cast<float>(rows);
+    for(int i=0;i<42;++i)
+        l.cells[static_cast<std::size_t>(i)]=i<rows*7?CalendarRect{l.days.x+(i%7)*column,l.days.y+(i/7)*row,column,row}:CalendarRect{};
+}
+// The 320x152 strip (and anything lower than 200): the same two columns with
+// their own type sizes; scaling the 480x260 design down would leave 8 px text.
+CalendarLayout IslandStripLayout(float width,float height,int rows) noexcept {
+    CalendarLayout l;l.strip=true;
+    const float k=std::clamp(std::min(width/320.f,height/152.f),1.f,1.3f);
+    const float pad=12*k,gap=12*k,w=std::max(0.f,width-2*pad),h=std::max(0.f,height-2*pad);
+    const float left=(w-gap)*.34f,right=w-gap-left,x=pad+left+gap,nav=16*k;
+    l.content={pad,pad,w,h};l.summary={pad,pad,left,h};
+    l.header={x,pad,right,18*k};
+    l.next={x+right-nav,pad,nav,18*k};
+    l.previous={l.next.x-nav-2*k,pad,nav,18*k};
+    l.islandToday={l.previous.x-36*k,pad+k,32*k,16*k};
+    l.title={x,pad,std::max(0.f,l.islandToday.x-x-3*k),18*k};
+    l.weekdays={x,pad+21*k,right,12*k};
+    l.days={x,l.weekdays.Bottom()+2*k,right,std::max(0.f,l.content.Bottom()-l.weekdays.Bottom()-2*k)};
+    Cells(l,rows);
+    const float row=l.days.height/static_cast<float>(rows);
+    l.monthFont=13*k;l.yearFont=11*k;l.weekdayFont=9*k;l.dayFont=std::clamp(l.days.height/6*.68f,10*k,13*k);
+    l.summaryFont=38*k;l.numberDiameter=std::min({row-1.5f,right/7-2,18*k});
+    l.summaryLunarFont=10*k;l.summaryRemainingFont=9.5f*k;l.cornerRadius=22;
+    l.compactPicker=true;
+    // The month picker is a window of its own and may reach below the strip.
+    const float pw=std::min(304.f,width-24.f);
+    l.picker={std::clamp(x,12.f,std::max(12.f,width-pw-12)),l.header.Bottom()+4*k,pw,203};
+    return l;
+}
+CalendarLayout IslandLayout(float width,float height,int rows) noexcept {
+    if(height<200)return IslandStripLayout(width,height,rows);
+    CalendarLayout l;
+    const float scale=std::clamp(std::min(width/480.f,height/260.f),.66f,2.f);
+    const float pad=20*scale,gap=18*scale,w=std::max(0.f,width-2*pad),h=std::max(0.f,height-2*pad);
+    const float left=(w-gap)*.36f,right=w-gap-left,x=pad+left+gap;
+    l.content={pad,pad,w,h};l.summary={pad,pad,left,h};
+    l.header={x,pad,right,28*scale};
+    const float nav=24*scale;
+    l.next={x+right-nav,pad,nav,28*scale};
+    l.previous={l.next.x-nav-5*scale,pad,nav,28*scale};
+    l.islandToday={l.previous.x-53*scale,pad+3*scale,48*scale,22*scale};
+    l.title={x,pad,std::max(0.f,l.islandToday.x-x-5*scale),28*scale};
+    l.weekdays={x,pad+36*scale,right,18*scale};
+    l.days={x,l.weekdays.Bottom()+7*scale,right,std::max(0.f,l.content.Bottom()-l.weekdays.Bottom()-7*scale)};
+    Cells(l,rows);
+    // A narrow island has room to spare in each cell: let the day numbers use it.
+    const float unit=std::min(l.days.height/6,right/7);
+    l.monthFont=21*scale;l.yearFont=17*scale;l.weekdayFont=12*scale;l.dayFont=std::max(14*scale,unit*.42f);
+    l.summaryFont=58*scale;l.numberDiameter=std::min({std::max(28*scale,unit*.8f),l.days.height/6-2*scale,right/7-2*scale});
+    l.summaryLunarFont=13*scale;l.summaryRemainingFont=12*scale;l.cornerRadius=22*scale;
+    l.compactPicker=height<=360||width<=360;
+    const float pw=std::min(304.f,width-24.f),ph=l.compactPicker?203.f:231.f;
+    l.picker={std::clamp(x,12.f,width-pw-12),std::min(l.header.Bottom()+5*scale,height-ph-1),pw,ph};
+    return l;
+}
 // The todo theme keeps its schedule panes always open, so the agenda toggle does not apply.
-CalendarLayout BoardLayout(float width,float height,float titleWidth,calendar::BoardView view) noexcept {
+CalendarLayout BoardLayout(float width,float height,float titleWidth,calendar::BoardView view,int rows) noexcept {
     CalendarLayout l;
     const bool compact=width<=560||height<=400;
     const float px=compact?16.0f:22.0f,pt=compact?14.0f:20.0f,pb=compact?12.0f:18.0f;
@@ -41,7 +98,7 @@ CalendarLayout BoardLayout(float width,float height,float titleWidth,calendar::B
         if(!single){
             l.weekdays={rx,y+38,rw,20};
             l.days={rx,l.weekdays.Bottom()+4,rw,std::max(0.0f,upper-l.weekdays.Bottom()-4)};
-            for(int i=0;i<42;++i) l.cells[static_cast<std::size_t>(i)]={rx+(i%7)*rw/7,l.days.y+(i/7)*l.days.height/6,rw/7,l.days.height/6};
+            Cells(l,rows);
         }
         const float card=compact?64.0f:76.0f;
         l.boardNext={x,top,lw,card};
@@ -51,7 +108,7 @@ CalendarLayout BoardLayout(float width,float height,float titleWidth,calendar::B
         if(view==calendar::BoardView::Month){
             l.weekdays={x,top,w,20};
             l.days={x,top+22,w,std::max(0.0f,l.content.Bottom()-top-22)};
-            for(int i=0;i<42;++i) l.cells[static_cast<std::size_t>(i)]={x+(i%7)*w/7,l.days.y+(i/7)*l.days.height/6,w/7,l.days.height/6};
+            Cells(l,6);  // The month view draws every week as a ruled row.
         }
     }
     l.create={l.boardToday.x-32,y+2,28,28};
@@ -63,48 +120,83 @@ CalendarLayout BoardLayout(float width,float height,float titleWidth,calendar::B
     return l;
 }
 }  // namespace
-CalendarLayout CalculateCalendarLayout(calendar::Theme theme,float width,float height,float titleWidth,bool agendaOpen,calendar::BoardView view) noexcept {
-    if(theme==calendar::Theme::Todo) return BoardLayout(width,height,titleWidth,view);
+CalendarLayout CalculateCalendarLayout(calendar::Theme theme,float width,float height,float titleWidth,bool agendaOpen,calendar::BoardView view,int rows) noexcept {
+    rows=std::clamp(rows,4,6);
+    if(calendar::IsSquare(theme)){
+        // Nothing to click: the square themes only show today.
+        CalendarLayout l;l.content={0,0,width,height};l.cornerRadius=22;return l;
+    }
+    if(theme==calendar::Theme::Island)return IslandLayout(width,height,rows);
+    if(theme==calendar::Theme::Todo) return BoardLayout(width,height,titleWidth,view,rows);
     CalendarLayout l;
     const bool split=theme!=calendar::Theme::Spacious;
-    float px=split?26.0f:28.0f,pt=24,pb=20,hh=split?48.0f:52.0f,wh=24,gap=split?8.0f:10.0f,colgap=22;
-    if(split) {
-        l.monthFont=22; l.yearFont=22; l.weekdayFont=13; l.dayFont=21;
-        if(width<=680||height<=420) { px=18; pt=18; pb=14; colgap=14; l.summaryFont=82; l.dayFont=17; l.summaryLunarFont=13; l.summaryRemainingFont=11; }
-        if(width<=480) { px=12; pt=16; pb=12; colgap=8; gap=6; l.summaryFont=56; l.dayFont=14; l.weekdayFont=11; l.dayGap=0; l.summaryBottomPadding=0; l.summaryLunarFont=11; }
-    } else {
-        if(width<=600||height<=460) { px=18; pt=18; pb=14; hh=42; wh=20; gap=6; l.monthFont=30; l.yearFont=16; l.dayFont=19; l.numberDiameter=28; }
-        if(width<=380||height<=390) { px=12; pt=14; pb=12; hh=36; wh=18; gap=4; l.monthFont=26; l.yearFont=14; l.weekdayFont=11; l.dayFont=16; l.numberDiameter=22; l.lunarHeight=12; l.dayGap=0; }
-    }
-    if(agendaOpen){hh=width<=600?36.0f:48.0f;wh=width<=600?18.0f:24.0f;}
+    // One continuous scale instead of breakpoints: t runs from the smallest
+    // window (320x240) to the reference one (820x500), and past the reference
+    // g enlarges everything in proportion.
+    const float t=std::clamp(std::min((width-320)/500,(height-240)/260),0.0f,1.0f);
+    const float g=std::clamp(std::min(width/820,height/500),1.0f,1.5f);
+    const auto mix=[&](float compact,float regular){return (compact+(regular-compact)*t)*g;};
+    // Below 240 high the frame closes up towards the 320x152 strip: u is 0
+    // there and 1 from 240 on, where everything is as it was.
+    const float u=std::clamp((height-152)/88,0.0f,1.0f);
+    l.strip=u<1;
+    const auto low=[&](float strip,float compact){return strip+(compact-strip)*u;};
+    const float px=mix(12,split?26.0f:28.0f),pt=mix(low(9,12),24),pb=mix(low(8,10),20),wh=mix(low(12,16),24);
+    const float gap=mix(low(2,3),split?8.0f:10.0f),colgap=mix(low(10,8),22),hh=mix(low(20,30),split||agendaOpen?48.0f:52.0f);
+    l.monthFont=split?mix(low(12.5f,15),22):mix(low(13,18),34);l.yearFont=split?l.monthFont:mix(low(10.5f,11.5f),18);
+    l.weekdayFont=mix(low(9,10.5f),split?13.0f:14.0f);l.titleGap=mix(4,12);
+    l.summaryFont=mix(low(40,48),140);l.summaryLunarFont=mix(low(10,11),16);l.summaryRemainingFont=mix(low(9,10),14);
+    l.summaryGap=mix(low(2,10),40);l.summaryLineGap=mix(low(1,4),9);l.summaryBottomPadding=mix(0,20);
     const float w=std::max(0.0f,width-2*px-2),h=std::max(0.0f,height-pt-pb-2),x=px+1,y=pt+1;
     l.content={x,y,w,h}; l.header={x,y,w,hh};
     const float left=split?std::max(0.0f,(w-colgap)/2.35f):0;
     const float agendaWidth=agendaOpen?std::max(110.0f,std::floor(w*.29f*64)/64):0;
     const float dx=agendaOpen?x:split?x+left+colgap:x;
-    const float dw=agendaOpen?w-agendaWidth-(width<=600?8.0f:20.0f):split?w-left-colgap:w;
+    const float dw=agendaOpen?w-agendaWidth-mix(8,20):split?w-left-colgap:w;
     l.weekdays={dx,y+hh+gap,dw,wh};
     l.days={dx,l.weekdays.Bottom()+gap,dw,std::max(0.0f,l.content.Bottom()-l.weekdays.Bottom()-gap)};
     if(split&&!agendaOpen) l.summary={x,l.weekdays.y,left,l.content.Bottom()-l.weekdays.y};
     if(agendaOpen)l.agenda={l.content.Right()-agendaWidth,l.weekdays.y,agendaWidth,l.content.Bottom()-l.weekdays.y};
-    float nav=34,hgap=10,action=34,actionHeight=34,actionGap=8,navDraw=34;
-    if(!split && (height<=460)) navDraw=30;
-    if(!split && (height<=390)) navDraw=28;
-    if(width<=600) { nav=26; navDraw=26; hgap=4; action=26; actionHeight=30; actionGap=2; l.monthFont=20; l.yearFont=12; }
-    if(titleWidth<=0) titleWidth=width<=600?(split?95.640625f:73.859375f):(split?105.203125f:123.015625f);
-    titleWidth=std::clamp(titleWidth,0.0f,std::max(0.0f,w-nav*2-hgap*3-action*2-actionGap));
-    l.previous={x,y+(hh-navDraw)/2,navDraw,navDraw};
-    const float titleHeight=width<=600?32.0f:split?40.0f:hh;
+    // What a day cell holds follows the cell itself, measured on a six-row
+    // month so that sizes do not change from month to month. The number and
+    // its caption always fit: 27 is the row height of the smallest window.
+    const float unit=std::min(l.days.height/6,dw/7*1.05f);
+    if(split&&!agendaOpen) {
+        // A narrow, tall window would pull the rows far apart. Keep the grid's
+        // proportions and centre it on the same axis as the summary beside it.
+        const float surplus=l.days.height-std::min(l.days.height,static_cast<float>(rows)*dw/7*1.6f);
+        l.weekdays.y+=surplus/2;l.days.y+=surplus/2;l.days.height-=surplus;
+    }
+    const float tu=std::clamp((unit-27)/32,0.0f,std::min(1.0f,t+.35f)),gu=std::clamp(unit/61,1.0f,g*1.2f);
+    // A row lower than 27 has no room for the caption: su runs from the
+    // strip's 15 px row, where the number stands alone, up to that row. It
+    // follows the row height alone, so a narrow window of full height keeps
+    // its captions as before.
+    const float su=std::clamp((l.days.height/6-15)/12,0.0f,1.0f);
+    const auto cell=[&](float compact,float regular){return (compact+(regular-compact)*tu)*gu;};
+    const auto small=[&](float strip,float compact){return strip+(compact-strip)*su;};
+    l.dayFont=cell(small(10.5f,13),split?21.0f:22.0f);l.numberDiameter=cell(small(14,18),34);
+    l.lunarHeight=su<1?0:cell(9,16);l.dayGap=cell(0,2);
+    l.lunarFont=cell(8,split?10.0f:11.0f);l.badge=std::min(cell(11,16),dw/7*.3f);
+    // Spacious frames the number with its caption, Split rings the number alone.
+    l.highlightSize=split?l.numberDiameter+2*gu:l.numberDiameter+l.dayGap+l.lunarHeight;
+    const float nav=mix(low(16,22),34),hgap=mix(low(3,4),10);
+    l.navScale=nav/34;
+    if(titleWidth<=0) titleWidth=split?105.203125f*l.monthFont/22:123.015625f*l.monthFont/34;
+    titleWidth=std::clamp(titleWidth,0.0f,std::max(0.0f,w-nav*2-hgap*3));
+    l.previous={x,y+(hh-nav)/2,nav,nav};
+    const float titleHeight=split?mix(low(18,26),40):hh;
     l.title={x+nav+hgap,y+(hh-titleHeight)/2,titleWidth,titleHeight};
-    l.next={l.title.Right()+hgap,y+(hh-navDraw)/2,navDraw,navDraw};
-    l.list={l.content.Right()-action,y+(hh-actionHeight)/2,action,actionHeight};
-    l.create={l.list.x-actionGap-action,l.list.y,action,actionHeight};
+    l.next={l.title.Right()+hgap,y+(hh-nav)/2,nav,nav};
+    // Classic and spacious keep a month-navigation-only header. Empty action
+    // rectangles also remove their old pointer targets.
     l.compactPicker=width<=360||height<=360;
     const float pickerWidth=std::min(304.0f,split?width-40:w);
     l.picker={x,y+hh+(l.compactPicker?6.0f:8.0f),pickerWidth,l.compactPicker?203.0f:231.0f};
-    l.picker.height=std::min(l.picker.height,std::max(0.0f,height-l.picker.y-1));
+    // The month picker is a window of its own: on a strip it reaches below.
+    if(!l.strip)l.picker.height=std::min(l.picker.height,std::max(0.0f,height-l.picker.y-1));
     l.cornerRadius=std::max(22.0f,std::min(width*0.064705882353f,height*0.061111111111f));
-    for(int i=0;i<42;++i) l.cells[static_cast<std::size_t>(i)]={dx+(i%7)*dw/7,l.days.y+(i/7)*l.days.height/6,dw/7,l.days.height/6};
+    Cells(l,split?rows:6);
     return l;
 }
 CalendarHit CalendarLayout::HitTest(float x,float y) const noexcept {
@@ -113,6 +205,7 @@ CalendarHit CalendarLayout::HitTest(float x,float y) const noexcept {
     if(next.Contains(x,y)) return {CalendarHitKind::Next,-1};
     if(create.Contains(x,y)) return {CalendarHitKind::Create,-1};
     if(list.Contains(x,y)) return {CalendarHitKind::List,-1};
+    if(islandToday.Contains(x,y)) return {CalendarHitKind::Today,-1};
     if(boardToday.Contains(x,y)) return {CalendarHitKind::Today,-1};
     for(int i=0;i<4;++i) if(boardViews[static_cast<std::size_t>(i)].Contains(x,y)) return {CalendarHitKind::View,i};
     for(int i=0;i<42;++i) if(cells[static_cast<std::size_t>(i)].Contains(x,y)) return {CalendarHitKind::Day,i};
@@ -120,7 +213,7 @@ CalendarHit CalendarLayout::HitTest(float x,float y) const noexcept {
 }
 CalendarRect CalendarLayout::Highlight(int index) const noexcept {
     if(index<0||index>=42) return {};
-    auto r=cells[static_cast<std::size_t>(index)]; const auto w=std::min(52.0f,r.width),h=std::min(52.0f,r.height);
+    auto r=cells[static_cast<std::size_t>(index)]; const auto w=std::min(highlightSize,r.width),h=std::min(highlightSize,r.height);
     return {r.x+(r.width-w)/2,r.y+(r.height-h)/2,w,h};
 }
 } // namespace lume::platform::windows

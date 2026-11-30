@@ -1,5 +1,5 @@
 import {escapeHTML as h} from './dom.js';
-import {settingsFrame,settingsSelect,syncSettingsSelect} from './settings-frame.js';
+import {settingsFrame,settingsSelect,syncSettingsControlBusy,syncSettingsSelect,settingsReset,settingsColor,syncSettingsColor} from './settings-frame.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
 import {t} from './localization.js';
 
@@ -37,7 +37,9 @@ export function spectrumPage(state,tab='settings') {
   const body=tab==='settings'?
     `<div class="setting-row"><label for="spectrum-style">${t('音频样式','Spectrum style')}</label>${settingsSelect('spectrum-style',t('音频样式','Spectrum style'),s.style,styles(),disabled)}</div>`+
     ranges(s).map(([id,label,value,min,max,unit,key])=>`<div class="setting-row">${settingsRange(id,label,value,min,max,unit,disabled,'spectrum',key)}</div>`).join('')+
-    `<div class="reset-row"><button class="reset" data-action="spectrum-reset" ${disabled?'disabled':''}>${t('恢复默认','Restore defaults')}</button></div>`:
+    // Only 样式二 is drawn in one colour.
+    `<div data-spectrum-color${s.style==='blocks'?'':' hidden'}>${settingsColor('spectrum-color',t('组件颜色','Component color'),s.color,disabled)}</div>`+
+    settingsReset('spectrum-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p><p>${t('频谱读取系统正在输出的声音，任何播放器都能驱动；没有声音时样式一只剩一条线，样式二留一排短条，样式三留一排小圆点。拖动组件移动位置，拖动边缘或用「组件大小」调整大小；右键可切换音频样式、调整大小或锁定。每种样式的线条宽度和间隔分别保存。','The spectrum listens to the system sound output, so any player drives it. Drag to move; drag an edge or use Widget size to resize. Right-click to switch style, resize or lock. Each style keeps its own bar width and spacing.')}</p></div>`;
   return settingsFrame({title:t('音频频谱','Audio spectrum'),description,tab,body,status:spectrumStatus(state),
     error:state.spectrumStatus==='error',scope:'spectrum'});
@@ -49,12 +51,14 @@ export function syncSpectrumControls(root,state) {
     button.setAttribute('aria-checked',String(state.spectrum.enabled));button.disabled=disabled;
   });
   syncSettingsSelect(root,'spectrum-style',state.spectrum.style,styles(),disabled);
+  const color=root.querySelector('[data-spectrum-color]');if(color)color.hidden=state.spectrum.style!=='blocks';
+  syncSettingsColor(root,'spectrum-color',state.spectrum.color,disabled);
   for(const [id,,value,min,max,unit,key] of ranges(state.spectrum)) {
     // The width and spacing sliders follow the style in use.
     const slider=root.querySelector(`#${id}`);if(slider)slider.dataset.numericKey=key;
     syncSettingsRange(root,id,value,min,max,unit,disabled);
   }
-  const reset=root.querySelector('[data-action="spectrum-reset"]');if(reset)reset.disabled=disabled;
+  const reset=root.querySelector('[data-action="spectrum-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
   const status=root.querySelector('[data-settings-scope="spectrum"] .status');
   if(status) {
     status.textContent=spectrumStatus(state);status.hidden=!status.textContent;

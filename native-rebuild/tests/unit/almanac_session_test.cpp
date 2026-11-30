@@ -65,8 +65,8 @@ int main(){
         SendMessageW(session.Handle(),WM_POWERBROADCAST,PBT_APMRESUMEAUTOMATIC,0);
         Expect(session.DataRevision()==3,"same-date resume does not recalculate");
         const auto before=files.values["almanac.json"];files.fail=true;
-        reply=session.HandlePage(PageCommand::AlmanacLiquidGlass);
-        Expect(reply&&reply->find(L"\"error\":\"save\"")!=std::wstring::npos&&session.Snapshot().frosted&&session.Running(),"save failure rolls back shared material");
+        reply=session.HandlePage(PageCommand::AlmanacFrostedGlass);
+        Expect(reply&&reply->find(L"\"error\":\"save\"")!=std::wstring::npos&&!session.Snapshot().frosted&&session.Running(),"save failure rolls back shared material");
         Expect(files.values["almanac.json"]==before,"failed save preserves prior settings");
         files.fail=false;session.HandlePage(PageCommand::AlmanacFrostedGlass);
         Expect(session.Snapshot().frosted,"frosted material applied");

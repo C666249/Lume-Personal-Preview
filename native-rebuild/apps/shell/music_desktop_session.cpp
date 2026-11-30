@@ -130,7 +130,7 @@ struct MusicDesktopSession::Impl {
         }
         if (load == widget::LoadState::Failed) error = "load";
         bool mediaOk = true;
-        if (!options.verification) {
+        if (!options.verification && options.mediaControls) {
             mediaOk = SUCCEEDED(controls.EnableSystemMediaControls());
             if (!mediaOk && error.empty()) error = "smtc";
         }
@@ -190,6 +190,13 @@ struct MusicDesktopSession::Impl {
             Apply(value);
             return;
         case WidgetAction::Refresh: return;
+        case WidgetAction::Solid: return;
+        case WidgetAction::Create:
+            if (options.create) {
+                const auto callback = options.create;
+                try { callback(); } catch (...) {}
+            }
+            return;
         }
     }
 
@@ -215,7 +222,7 @@ struct MusicDesktopSession::Impl {
 
     std::wstring State(bool applied = false, bool saved = false) const {
         const bool registered = !stopped && controls.SystemMediaControlsEnabled();
-        const bool mediaFailed = !stopped && !options.verification && restored &&
+        const bool mediaFailed = !stopped && !options.verification && options.mediaControls && restored &&
                                  FAILED(controls.SystemMediaResult());
         const char* mediaStatus = stopped ? "stopped" : !restored ? "not-restored" :
             options.verification ? "verification" : mediaFailed ? "failed" :
@@ -287,8 +294,9 @@ bool MusicDesktopSession::Restore() {
     impl_->NotifyChanged();
     return ok;
 }
-void MusicDesktopSession::Update(const music::MusicSnapshot& snapshot) {
+void MusicDesktopSession::Update(const music::MusicSnapshot& snapshot, bool external) {
     if (!impl_->stopped) {
+        impl_->controls.SetExternal(external);
         impl_->controls.Update(snapshot);
         impl_->NotifyChanged();
     }
@@ -299,6 +307,7 @@ std::optional<std::wstring> MusicDesktopSession::HandleMessage(const std::wstrin
     return result;
 }
 std::wstring MusicDesktopSession::State() const { return impl_->State(); }
+bool MusicDesktopSession::Enabled() const { return impl_->prefs.enabled; }
 bool MusicDesktopSession::Running() const { return impl_->Running(); }
 void MusicDesktopSession::Shutdown() {
     impl_->Shutdown();

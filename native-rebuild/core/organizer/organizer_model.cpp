@@ -50,6 +50,8 @@ bool ValidCollection(const Collection& collection,const TextKey& pathKey){
         (collection.mode!=Mode::Expanded&&collection.mode!=Mode::Collapsed)||
         (collection.layout!=Layout::Icons&&collection.layout!=Layout::List)||!ValidAccent(collection.accent)||
         collection.iconScale<50||collection.iconScale>120||
+        collection.iconSpacing<0||collection.iconSpacing>MaximumIconSpacing||
+        collection.glassSlot<0||collection.glassSlot>MaxGlassSlot||
         (collection.desktopRole!=DesktopRole::None&&collection.desktopRole!=DesktopRole::Applications&&collection.desktopRole!=DesktopRole::Files)||!pathKey)return false;
     std::set<std::string> ids,paths;
     for(const auto& item:collection.items){
@@ -147,6 +149,12 @@ bool Valid(const State& state,const TextKey& pathKey){
         const auto* tab=Find(state,collection.active);
         if(!tab||(tab->id!=collection.id&&tab->parent!=collection.id))return false;
     }
+    if(!state.newEntries.collection.empty()&&!ValidId(state.newEntries.collection))return false;
+    std::set<std::string> ignored;
+    for(const auto& value:state.newEntries.ignored){
+        const auto path=NormalizeLocalPath(value);
+        if(!path||*path!=value||!ignored.insert(pathKey(value)).second)return false;
+    }
     return true;
 }
 const Collection* Host(const State& state,std::string_view id){
@@ -183,7 +191,7 @@ void PromoteFirstChild(State& state,const std::string& hostId){
     if(heir->id!=DefaultCollectionId)heir->enabled=host->enabled;
     heir->locked=host->locked;
     heir->frosted=host->frosted;heir->mode=host->mode;heir->layout=host->layout;
-    heir->iconScale=host->iconScale;
+    heir->iconScale=host->iconScale;heir->iconSpacing=host->iconSpacing;heir->showNames=host->showNames;
     heir->active=host->active==hostId||host->active==heirId?std::string{}:host->active;
     for(auto& value:state.collections)if(value.parent==hostId&&value.id!=heirId)value.parent=heirId;
 }
@@ -193,6 +201,7 @@ Change MergeGroup(State& state,std::string_view sourceId,std::string_view target
     if(!source||!target||source==target)return Change::Invalid;
     const std::string sourceHost=source->id,targetHost=target->id;
     const auto mode=target->mode;const auto layout=target->layout;const auto iconScale=target->iconScale;
+    const auto iconSpacing=target->iconSpacing;const auto showNames=target->showNames;
     std::vector<Collection> moved,kept;
     for(auto& value:state.collections){
         if(value.id==sourceHost||value.parent==sourceHost)moved.push_back(std::move(value));
@@ -202,7 +211,7 @@ Change MergeGroup(State& state,std::string_view sourceId,std::string_view target
     for(auto& value:moved){
         value.parent=targetHost;value.active.clear();value.bounds.reset();
         if(value.id!=DefaultCollectionId)value.enabled=true;
-        value.mode=mode;value.layout=layout;value.iconScale=iconScale;
+        value.mode=mode;value.layout=layout;value.iconScale=iconScale;value.iconSpacing=iconSpacing;value.showNames=showNames;
     }
     // Insert after the target group's last tab so tab order follows drops.
     auto at=kept.begin();
@@ -229,7 +238,7 @@ Change DetachTab(State& state,std::string_view tabId,Bounds bounds){
     if(tab->id!=DefaultCollectionId)tab->enabled=true;
     tab->locked=false;tab->frosted=host->frosted;
     tab->mode=Mode::Expanded;tab->layout=host->layout;tab->active.clear();
-    tab->iconScale=host->iconScale;
+    tab->iconScale=host->iconScale;tab->iconSpacing=host->iconSpacing;tab->showNames=host->showNames;
     const std::string hostId=tab->parent;tab->parent.clear();
     auto* owner=Find(state,hostId);if(owner->active==id)owner->active.clear();
     return Change::Changed;
@@ -262,7 +271,7 @@ Change MoveTab(State& state,std::string_view tabId,std::size_t to){
         if(next->id!=DefaultCollectionId)next->enabled=previous->enabled;
         next->locked=previous->locked;
         next->frosted=previous->frosted;next->mode=previous->mode;next->layout=previous->layout;
-        next->iconScale=previous->iconScale;
+        next->iconScale=previous->iconScale;next->iconSpacing=previous->iconSpacing;next->showNames=previous->showNames;
         next->active=visible==newHost?std::string{}:visible;
         previous->parent=newHost;previous->active.clear();previous->bounds.reset();
         if(previous->id!=DefaultCollectionId)previous->enabled=true;
@@ -282,7 +291,7 @@ void SyncGroups(State& state){
         if(tab.parent.empty())continue;
         const auto* host=Find(state,tab.parent);if(!host)continue;
         tab.mode=host->mode;tab.layout=host->layout;tab.frosted=host->frosted;tab.locked=host->locked;
-        tab.iconScale=host->iconScale;
+        tab.iconScale=host->iconScale;tab.iconSpacing=host->iconSpacing;tab.showNames=host->showNames;
         if(tab.id!=DefaultCollectionId)tab.enabled=true;
         tab.bounds.reset();tab.active.clear();
     }
@@ -370,7 +379,13 @@ void DismissDesktopPath(State& state,const std::string& path){
         if(std::find(collection.dismissed.begin(),collection.dismissed.end(),path)!=collection.dismissed.end())return;
         if(!target||collection.desktopRole==DesktopRole::Applications)target=&collection;
     }
-    if(!target)return;
+    if(!target){
+        // No desktop tab is left to remember it: keep it out of the
+        // collection for new entries as well.
+        auto& ignored=state.newEntries.ignored;
+        if(state.newEntries.enabled&&std::find(ignored.begin(),ignored.end(),path)==ignored.end())ignored.push_back(path);
+        return;
+    }
     target->dismissed.push_back(path);
 }
 Change RemoveItem(State& state,std::string_view collectionId,std::string_view id){
@@ -418,11 +433,11 @@ Change RemoveCollection(State& state,std::string_view id){
 Change Reset(Collection& collection){
     const auto title=collection.desktopRole==DesktopRole::Applications?u8"桌面":collection.desktopRole==DesktopRole::Files?u8"文件":
         collection.id==DefaultCollectionId?u8"桌面收纳":u8"新建收纳";
-    if(collection.title==title&&SameBounds(collection.bounds,{})&&collection.mode==Mode::Expanded&&collection.layout==Layout::Icons&&
-        collection.iconScale==70&&collection.accent==Accent::None)
+    if(collection.title==title&&SameBounds(collection.bounds,{})&&collection.iconScale==70&&
+        collection.iconSpacing==DefaultIconSpacing&&collection.showNames&&collection.accent==Accent::None)
         return Change::Unchanged;
-    collection.title=title;collection.bounds.reset();collection.mode=Mode::Expanded;collection.layout=Layout::Icons;
-    collection.iconScale=70;collection.accent=Accent::None;
+    collection.title=title;collection.bounds.reset();
+    collection.iconScale=70;collection.iconSpacing=DefaultIconSpacing;collection.showNames=true;collection.accent=Accent::None;
     return Change::Changed;
 }
 namespace {

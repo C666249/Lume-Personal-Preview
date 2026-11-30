@@ -66,12 +66,17 @@ test('component buttons toggle the current confirmed property and preserve speci
     f.state[scope][property]=value;f.controller.action(`${scope}-${action}`);
     assert.deepEqual(f.commands.at(-1),[scope,key,!value]);
   }
-  for(const key of ['textColor','highlightColor']) {
+  for(const key of ['panelColor','textColor','highlightColor']) {
     f.controller.action(`calendar-${key}`);assert.deepEqual(f.commands.at(-1),['calendar',key]);
+  }
+  for(const value of [true,false]) {
+    f.state.organizer.showNames=!value;
+    f.controller.action('organizer-show-names');
+    assert.deepEqual(f.commands.at(-1),['organizer','showNames',value]);
   }
   assert.equal(f.controller.action('weather-location-settings'),true);
   assert.deepEqual(f.direct,[['weather','location-settings']]);
-  for(const key of ['toggle','lock','hideFullscreen','topmost','hover','autoHide']) {
+  for(const key of ['toggle','lock','hideFullscreen','topmost','hover','autoHide','autoPopupEnabled']) {
     const property=key==='toggle'?'enabled':key==='lock'?'locked':key;
     f.controller.action(`dynamicIsland-${key}`);assert.deepEqual(f.commands.at(-1),['dynamicIsland',property,!f.state.dynamicIsland[property]]);
   }
@@ -122,5 +127,14 @@ test('range preview changes only local display; submissions keep domain ownershi
   controller.change(target('dock-icon-scale',10000,'dock-range'));
   controller.select('dock-icon-scale','invalid');
   assert.equal(sent.length,count,'bridge still rejects invalid or out-of-range native payloads');
+  const spacing={...target('organizer-icon-spacing',12,'organizer-range'),dataset:{numericKey:'iconSpacing'}};
+  for(const value of [0,12,24]){
+    spacing.valueAsNumber=value;controller.change(spacing);
+    assert.deepEqual(sent.at(-1),`v1|organizer|iconSpacing|${value}`);
+  }
+  for(const value of [-1,25,12.5]){
+    const before=sent.length;spacing.valueAsNumber=value;controller.change(spacing);
+    assert.equal(sent.length,before);
+  }
   assert.equal(controller.change(target('wallpaper-kind','image')),false);
 });

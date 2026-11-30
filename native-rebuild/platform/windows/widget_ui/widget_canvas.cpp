@@ -42,6 +42,7 @@ struct WidgetCanvas::State {
     Com<IWICBitmap> bitmap;
     Com<ID2D1RenderTarget> target;
     Com<ID2D1SolidColorBrush> brush;
+    Com<ID2D1StrokeStyle> dashedStroke;
     Com<IDWriteRenderingParams> serifRendering;
     using Key=std::tuple<float,WidgetTextWeight,WidgetTextAlign,bool,bool>;
     using MetricKey=std::tuple<std::wstring,float,WidgetTextWeight,WidgetTextAlign,bool>;
@@ -263,6 +264,17 @@ void WidgetCanvas::PopClip(){
 void WidgetCanvas::Rounded(WidgetRect r,float radius,std::uint32_t rgb,float alpha){
     auto& s=*state_;if(!s.drawing||r.width<=0||r.height<=0)return;
     s.Color(rgb,alpha);s.target->FillRoundedRectangle(D2D1::RoundedRect(Rect(r),radius,radius),s.brush.value);
+}
+void WidgetCanvas::DashedRounded(WidgetRect r,float radius,std::uint32_t rgb,float alpha,float thickness){
+    auto& s=*state_;if(!s.drawing||r.width<=0||r.height<=0||thickness<=0)return;
+    if(!s.dashedStroke.value){
+        const float dashes[]{4,3};
+        const auto style=D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND,D2D1_CAP_STYLE_ROUND,
+            D2D1_CAP_STYLE_ROUND,D2D1_LINE_JOIN_ROUND,10,D2D1_DASH_STYLE_CUSTOM,0);
+        if(FAILED(s.factories->draw->CreateStrokeStyle(style,dashes,2,s.dashedStroke.Put())))return;
+    }
+    s.Color(rgb,alpha);
+    s.target->DrawRoundedRectangle(D2D1::RoundedRect(Rect(r),radius,radius),s.brush.value,thickness,s.dashedStroke.value);
 }
 void WidgetCanvas::Ellipse(WidgetRect r,std::uint32_t rgb,float alpha){
     auto& s=*state_;if(!s.drawing||r.width<=0||r.height<=0)return;

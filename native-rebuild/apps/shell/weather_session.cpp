@@ -4,6 +4,7 @@
 #include "platform/windows/weather/weather_view.h"
 #include "platform/windows/weather/weather_tooltip.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
+#include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shellapi.h>
 #include <optional>
@@ -56,8 +57,8 @@ struct WeatherSession::Impl {
         instance(instance),path(std::move(path)),notify(std::move(notify)),openSettings(std::move(settings)),
         store(files?*files:localFiles),loaded(store.Load(this->path)),prefs(loaded.value),
         runtimeCity(prefs.city),
-        window(instance,L"Lume 天气",weather::WindowLimits,WidgetWindowPorts{
-            [this](WidgetCanvas& canvas,float w,float h){DrawWeather(canvas,w,h,reading,runtimeCity);tooltip.Resize(w,h);},
+        window(instance,L"Lume 天气",weather::WindowLimits,WithMenu(lume::platform::windows::WithGlassScope(WidgetWindowPorts{
+            [this](WidgetCanvas& canvas,float w,float h){DrawWeather(canvas,w,h,reading,runtimeCity,prefs.style);tooltip.Resize(w,h,prefs.style);},
             [this](WidgetAction action,const auto& bounds){Native(action,bounds);},
             [this]{Updated();},
             [this]{if(!stopped&&!applying&&this->notify)this->notify(State(),false);},
@@ -68,7 +69,7 @@ struct WeatherSession::Impl {
             {},
             {},
             true
-        }),
+        },lume::platform::windows::glass_scope::Weather))),
         worker(factory?std::move(factory):DefaultBackend(this->path,clock?clock:weather::Clock{WeatherNow}),
             [this]{
                 const auto hwnd=target.load();
@@ -84,7 +85,7 @@ struct WeatherSession::Impl {
         nlohmann::json value{
             {"version",1},{"type","weather-state"},{"enabled",prefs.window.enabled},{"running",Running()},
             {"locked",prefs.window.locked},{"material",prefs.window.frosted?"frosted-glass":"liquid-glass"},
-            {"materialStatus",status},{"loadStatus",load},{"error",error},{"city",prefs.city},
+            {"materialStatus",status},{"loadStatus",load},{"error",error},{"city",prefs.city},{"style",std::to_string(prefs.style)},
             {"width",prefs.window.width},{"height",prefs.window.height},{"result",applied?"applied":"snapshot"},{"saved",saved},
             {"loading",reading.loading},{"weatherError",DataError(reading.error)},{"cacheWriteFailed",reading.cacheWriteFailed},
             {"hasWeather",reading.snapshot.has_value()},{"systemLocation",SystemLocationAccess()}
@@ -209,12 +210,29 @@ struct WeatherSession::Impl {
             case PageCommand::WeatherCityChengdu:next.city="chengdu";break;
             case PageCommand::WeatherCityWuhan:next.city="wuhan";break;
             case PageCommand::WeatherCityNanjing:next.city="nanjing";break;
+            case PageCommand::WeatherStyle1:next.style=1;break;
+            case PageCommand::WeatherStyle2:next.style=2;break;
+            case PageCommand::WeatherStyle3:next.style=3;break;
+            case PageCommand::WeatherStyle4:next.style=4;break;
             default:return {};
         }
-        const bool saved=Apply(std::move(next));return State(true,saved);
+        const bool saved=Apply(std::move(next));if(saved&&window.Handle())window.Paint();return State(true,saved);
+    }
+    // The right-click menu also lists the four styles, as the settings page does.
+    WidgetWindowPorts WithMenu(WidgetWindowPorts ports){
+        ports.menu=[this](HWND owner,POINT point,const widget::Preferences&){
+            return LumeWidgetMenu::ShowWeather(owner,point,prefs.style,prefs.window.frosted,prefs.window.locked,create?L"新建天气":nullptr);
+        };
+        ports.command=[this](UINT command,const widget::Preferences&){
+            if(stopped||applying||command<LumeWidgetMenu::WeatherStyleCommand||command>LumeWidgetMenu::WeatherStyleCommand+3)return;
+            auto next=prefs;next.style=static_cast<int>(command-LumeWidgetMenu::WeatherStyleCommand)+1;
+            const bool ok=Apply(std::move(next));if(ok&&window.Handle())window.Paint();if(notify)notify(State(),!ok);
+        };
+        return ports;
     }
     void Native(WidgetAction action,const widget::Preferences& bounds){
         if(stopped||applying)return;
+        if(action==WidgetAction::Create){if(const auto another=create)another();return;}
         const auto request=materialSelection;
         if(request&&(action==WidgetAction::Liquid||action==WidgetAction::Frosted)){
             request(action==WidgetAction::Liquid?ui::PageCommand::WeatherLiquidGlass:ui::PageCommand::WeatherFrostedGlass,window.Handle());return;
@@ -227,11 +245,12 @@ struct WeatherSession::Impl {
             case WidgetAction::Lock:next.window.locked=!next.window.locked;break;
             case WidgetAction::Liquid:next.window.frosted=false;break;
             case WidgetAction::Frosted:next.window.frosted=true;break;
+            case WidgetAction::Solid:return;
             case WidgetAction::Reset:next=weather::Preferences{};next.window.enabled=prefs.window.enabled;break;
             case WidgetAction::Bounds:next.window=bounds;break;
-            case WidgetAction::Settings:case WidgetAction::Refresh:return;
+            case WidgetAction::Settings:case WidgetAction::Refresh:case WidgetAction::Create:return;
         }
-        const bool ok=Apply(std::move(next));if(notify)notify(State(),!ok);
+        const bool ok=Apply(std::move(next));if(ok&&window.Handle())window.Paint();if(notify)notify(State(),!ok);
     }
     void Updated(){
         pending=false;if(stopped||!receiver)return;
@@ -242,6 +261,7 @@ struct WeatherSession::Impl {
     void Shutdown(){if(stopped)return;stopped=true;StopRuntime();}
     HINSTANCE instance;HWND receiver=nullptr;
     std::string path;Notify notify;std::function<void()> openSettings;MaterialSelectionHandler materialSelection;
+    std::function<void()> create;
     LocalSettingsFileStore localFiles;weather::PreferencesStore store;
     weather::LoadedPreferences loaded;weather::Preferences prefs;
     std::string runtimeCity,error;WeatherReading reading;
@@ -255,6 +275,8 @@ WeatherSession::WeatherSession(HINSTANCE instance,std::string path,Notify notify
 WeatherSession::~WeatherSession()=default;
 bool WeatherSession::Restore(){return impl_->Restore();}
 void WeatherSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler){impl_->materialSelection=std::move(handler);}
+void WeatherSession::SetCreateHandler(std::function<void()> handler){impl_->create=std::move(handler);}
+void WeatherSession::SetGlassScope(uint32_t scope){impl_->window.SetGlassScope(scope);}
 bool WeatherSession::SetSharedConsumer(bool active){return impl_->SetSharedConsumer(active);}
 std::optional<std::wstring> WeatherSession::HandlePage(ui::PageCommand command){return impl_->HandlePage(command);}
 std::wstring WeatherSession::State()const{return impl_->State();}

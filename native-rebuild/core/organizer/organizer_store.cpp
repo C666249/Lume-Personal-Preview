@@ -81,10 +81,13 @@ bool Encode(const State& state,std::string& output){
             if(!collection.parent.empty())row["parent"]=collection.parent;
             if(!collection.active.empty())row["active"]=collection.active;
             row["iconScale"]=collection.iconScale;
+            row["iconSpacing"]=collection.iconSpacing;
+            row["showNames"]=collection.showNames;
             if(collection.accent!=Accent::None)row["accent"]=AccentName(collection.accent);
             if(collection.desktopRole!=DesktopRole::None)
                 row["desktopRole"]=collection.desktopRole==DesktopRole::Applications?"applications":"files";
             if(!collection.dismissed.empty())row["dismissed"]=collection.dismissed;
+            if(collection.glassSlot)row["glassSlot"]=collection.glassSlot;
             collections.push_back(std::move(row));
         }
         Json document{{"version",2},{"collections",std::move(collections)}};
@@ -93,6 +96,13 @@ bool Encode(const State& state,std::string& output){
         if(state.applicationsRetired)retired.push_back("applications");
         if(state.filesRetired)retired.push_back("files");
         if(!retired.empty())document["retiredDesktop"]=std::move(retired);
+        const auto& fresh=state.newEntries;
+        if(!fresh.enabled||fresh.seeded||!fresh.collection.empty()||!fresh.ignored.empty()){
+            Json row={{"enabled",fresh.enabled},{"seeded",fresh.seeded}};
+            if(!fresh.collection.empty())row["collection"]=fresh.collection;
+            if(!fresh.ignored.empty())row["ignored"]=fresh.ignored;
+            document["newEntries"]=std::move(row);
+        }
         auto encoded=document.dump();
         if(encoded.size()>MaxStateBytes)return false;
         output=std::move(encoded);return true;
@@ -109,10 +119,28 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
                 throw std::runtime_error("organizer duplicate key");
             return true;
         });
-        if(!HasKeys(value,{"version","collections"},{"retiredDesktop"})||value.value("version",0)!=2)return false;
+        if(!HasKeys(value,{"version","collections"},{"retiredDesktop","newEntries"})||value.value("version",0)!=2)return false;
         const auto& rows=value.at("collections");
         if(!rows.is_array()||rows.empty()||rows.size()>MaxCollections)return false;
         State state;std::set<std::string> collectionIds;
+        if(value.contains("newEntries")){
+            const auto& row=value.at("newEntries");
+            if(!HasKeys(row,{"enabled","seeded"},{"collection","ignored"})||!row.at("enabled").is_boolean()||
+                !row.at("seeded").is_boolean())return false;
+            state.newEntries.enabled=row.at("enabled").get<bool>();state.newEntries.seeded=row.at("seeded").get<bool>();
+            if(row.contains("collection")){
+                if(!row.at("collection").is_string())return false;
+                state.newEntries.collection=row.at("collection").get<std::string>();
+            }
+            if(row.contains("ignored")){
+                const auto& ignored=row.at("ignored");
+                if(!ignored.is_array()||ignored.empty())return false;
+                for(const auto& path:ignored){
+                    if(!path.is_string())return false;
+                    state.newEntries.ignored.push_back(path.get<std::string>());
+                }
+            }
+        }
         if(value.contains("retiredDesktop")){
             const auto& retired=value.at("retiredDesktop");
             if(!retired.is_array()||retired.empty()||retired.size()>2)return false;
@@ -124,7 +152,7 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
         }
         for(const auto& input:rows){
             if(!HasKeys(input,{"id","version","title","bounds","enabled","mode","layout","items"},
-                    {"locked","frosted","parent","active","iconScale","accent","desktopRole","dismissed"})||
+                    {"locked","frosted","parent","active","iconScale","iconSpacing","showNames","accent","desktopRole","dismissed","glassSlot"})||
                 input.contains("locked")!=input.contains("frosted")||
                 !input.at("id").is_string()||!input.at("title").is_string()||
                 !input.at("enabled").is_boolean()||!input.at("items").is_array()||
@@ -149,6 +177,15 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
                 if(!scale.is_number_integer()||scale<50||scale>150)return false;
                 collection.iconScale=std::min(120,scale.get<int>());
             }
+            if(input.contains("iconSpacing")){
+                const auto& spacing=input.at("iconSpacing");
+                if(!spacing.is_number_integer()||spacing<0||spacing>MaximumIconSpacing)return false;
+                collection.iconSpacing=spacing.get<int>();
+            }
+            if(input.contains("showNames")){
+                if(!input.at("showNames").is_boolean())return false;
+                collection.showNames=input.at("showNames").get<bool>();
+            }
             if(input.contains("desktopRole")){
                 const auto& role=input.at("desktopRole");
                 if(role=="applications")collection.desktopRole=DesktopRole::Applications;
@@ -168,6 +205,10 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
             if(layout=="list")collection.layout=Layout::List;else if(layout!="icons")return false;
             for(const auto* key:{"parent","active"})
                 if(input.contains(key)&&(!input.at(key).is_string()||input.at(key).get_ref<const std::string&>().empty()))return false;
+            if(input.contains("glassSlot")){
+                if(!input.at("glassSlot").is_number_integer())return false;
+                collection.glassSlot=input.at("glassSlot").get<int>();
+            }
             collection.parent=input.value("parent",std::string{});
             collection.active=input.value("active",std::string{});
             if(!input.at("bounds").is_null()){

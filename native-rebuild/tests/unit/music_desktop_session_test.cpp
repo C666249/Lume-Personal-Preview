@@ -38,6 +38,7 @@ MusicDesktopControls::MusicDesktopControls(HINSTANCE, CommandHandler command, Wi
 }
 MusicDesktopControls::~MusicDesktopControls() { if (fake.window) DestroyWindow(fake.window); }
 void MusicDesktopControls::Update(const music::MusicSnapshot&) { ++fake.updates; }
+void MusicDesktopControls::SetExternal(bool) {}
 bool MusicDesktopControls::Configure(const widget::Preferences& prefs) {
     if (fake.failConfigure > 0) { --fake.failConfigure; return false; }
     fake.prefs = prefs;
@@ -294,6 +295,27 @@ void Emit(WidgetAction action, const lume::widget::Preferences& value) {
     callback(action, value);
 }
 
+// A widget added with 新建音乐: it shows the same player, asks for another one
+// through its own menu, and leaves the system media controls to the first.
+void AddedWidget() {
+    Files files;
+    const int enablesBefore = fake.enables;
+    int created = 0;
+    MusicDesktopSessionOptions options{Path, false, &files};
+    options.mediaControls = false;
+    options.create = [&] { ++created; };
+    MusicDesktopSession session(GetModuleHandleW(nullptr), std::move(options), {}, {});
+    Expect(session.Restore() && fake.enables == enablesBefore, "an added music widget does not register the media controls again");
+    Expect(!session.Enabled() && State(session)["smtc"]["status"] == "inactive" && State(session)["error"] == "",
+           "and reports no media control failure of its own");
+    session.HandleMessage(Enable);
+    Expect(session.Enabled() && session.Running() && files.Saved().enabled, "it is shown and saved like the first");
+    Emit(WidgetAction::Create, fake.prefs);
+    Expect(created == 1 && session.Enabled(), "新建音乐 in its menu asks for another widget and changes nothing else");
+    session.HandleMessage(Disable);
+    Expect(!session.Enabled() && !session.Running(), "closing it takes it off the desktop");
+}
+
 void NativeLifecycle() {
     Files files;
     int settings = 0, commands = 0;
@@ -339,8 +361,8 @@ void NativeLifecycle() {
         prefs = lume::widget::Defaults(MusicDesktopControls::Limits);
         prefs.enabled = true;
         Emit(WidgetAction::Reset, prefs);
-        Expect(!files.Saved().locked && files.Saved().frosted && files.Saved().width == 320,
-               "native reset persisted with the frosted default");
+        Expect(!files.Saved().locked && !files.Saved().frosted && files.Saved().width == 320,
+               "native reset persisted with the liquid default");
         const auto writes = files.writes;
         Emit(WidgetAction::Settings, prefs);
         Emit(WidgetAction::Refresh, prefs);
@@ -468,6 +490,7 @@ int main() {
     Protocol();
 #ifndef LUME_MUSIC_DESKTOP_SESSION_REAL_CONTROLS
     NativeLifecycle();
+    AddedWidget();
     MaterialSelection();
     std::cout << "music desktop session: protocol, persistence, native lifecycle double passed\n";
 #else

@@ -5,6 +5,7 @@ namespace lume::platform::windows {
 NativeClockRuntime::NativeClockRuntime(HINSTANCE instance, std::function<void(clock::Action)> handler) {
     registry_.Register("time", [this,instance,handler=std::move(handler)]() -> std::unique_ptr<widget::IWidget> {
         auto window = std::make_unique<NativeClockWindow>(instance, handler);
+        window->SetGlassScope(glassScope_);
         if (!window->Configure(style_, appearance_)) return {};
         surface_ = window.get();
         return window;
@@ -27,5 +28,6 @@ bool NativeClockRuntime::Apply(bool enabled, clock::Style style, const clock::Ap
 }
 bool NativeClockRuntime::IsRunning() const { return surface_ && surface_->IsRunning(); }
 void NativeClockRuntime::Center() { if (surface_) surface_->Center(); }
+void NativeClockRuntime::CenterHorizontally() { if (surface_) surface_->CenterHorizontally(); }
 void NativeClockRuntime::Shutdown() { widgets_.Dispose(); surface_ = nullptr; }
 }

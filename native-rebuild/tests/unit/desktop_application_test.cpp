@@ -91,7 +91,7 @@ void BeginMenuDriver(MenuDriver& driver,HWND owner,UINT command,bool postContext
     if(postContext)Check(PostMessageW(owner,WM_CONTEXTMENU,0,MAKELPARAM(80,80))!=FALSE,"queue native context menu");
 }
 void SettingsMenu(HWND owner,bool calendar){
-    MenuDriver driver;BeginMenuDriver(driver,owner,11,true,calendar?5u:4u);const auto deadline=GetTickCount64()+5500;
+    MenuDriver driver;BeginMenuDriver(driver,owner,11,true,calendar?6u:3u);const auto deadline=GetTickCount64()+5500;
     while(!driver.clicked&&!driver.timedOut&&GetTickCount64()<deadline){MSG message{};if(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){if(message.message==WM_QUIT){PostQuitMessage(static_cast<int>(message.wParam));break;}TranslateMessage(&message);DispatchMessageW(&message);}else Sleep(1);}
     if(!driver.clicked&&!driver.timedOut){driver.timedOut=true;CloseMenus(owner);}if(driver.timer)KillTimer(nullptr,driver.timer);menuDriver=nullptr;Check(driver.clicked&&!driver.timedOut,"native settings menu command completed");
 }
@@ -225,7 +225,7 @@ void WaitChildren(Probe& p){const auto end=GetTickCount64()+12000;while(p.descen
 void Scenario(const std::filesystem::path& root,int mode){
     const auto dir=root/std::to_wstring(mode);std::filesystem::create_directories(dir);
     platform::windows::LocalSettingsFileStore files;calendar::CalendarPreferencesStore calendarStore(files);
-    calendar::Preferences prefs;prefs.enabled=true;prefs.material=calendar::Material::FrostedGlass;prefs.profiles[0]={20,20,600,400,true};
+    calendar::Preferences prefs;prefs.enabled=true;prefs.ActiveAppearance().material=calendar::Material::FrostedGlass;prefs.profiles[0]={20,20,600,400,true};
     const auto calendarPath=(dir/L"calendar-preferences.json").u8string();Check(calendarStore.Save(calendarPath,prefs),"seed isolated calendar");
     settings::JsonSettingsCodec codec;settings::SettingsStore clockStore(files,codec);settings::SettingsSnapshot settings;settings.clock.enabled=mode==1||mode==4;
     settings.clock.profiles[1].x=321;settings.clock.profiles[1].y=123;

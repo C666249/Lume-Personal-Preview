@@ -49,6 +49,43 @@ void TestInvalidClockPreferencesAreRejected() {
            "unknown clock styles are rejected");
 }
 
+void TestNewStylesAndExistingThreeProfileFiles() {
+    lume::settings::JsonSettingsCodec codec;
+    lume::settings::SettingsSnapshot value, restored;
+    std::string encoded;
+    for (const auto* style : {"sevenSegment", "pixel", "simple", "largeDate"}) {
+        value.clock.style=style;
+        value.clock.Active()={-200,150,180,0xa0c4ff,127,true,true};
+        Expect(codec.Encode(value,encoded) && codec.Decode(encoded,restored),"new style round trip");
+        Expect(restored.clock.style==style && restored.clock.Active().color==0xa0c4ff &&
+            restored.clock.Active().alpha==127 && restored.clock.Active().scale==180 &&
+            restored.clock.Active().x==-200 && restored.clock.Active().locked,"new style appearance is retained");
+    }
+    value.clock.style="analogSquare";
+    value.clock.Active().material=lume::clock::kMaterialFrosted;
+    Expect(codec.Encode(value,encoded) && codec.Decode(encoded,restored) && restored.clock.style=="analogSquare" &&
+        restored.clock.Active().material==lume::clock::kMaterialFrosted,"clock material round trip");
+    // This is the exact schema accepted by the preceding three-style release.
+    const std::string profile=R"({"x":120,"y":240,"scale":170,"color":1193046,"alpha":164,"customColor":true,"locked":true})";
+    const std::string old=R"({"schemaVersion":3,"clock":{"enabled":true,"style":"mond","profiles":{"welfare":)"+
+        profile+",\"mond\":"+profile+",\"insideDream\":"+profile+"}},\"widgets\":[]}";
+    Expect(codec.Decode(old,restored),"previous release profiles still load");
+    Expect(restored.clock.enabled && restored.clock.Active().color==0x123456 && restored.clock.Active().x==120 &&
+        restored.clock.Active().locked,"legacy user settings remain intact");
+    for (std::size_t i=3;i<lume::clock::kStyleCount;++i)
+        Expect(restored.clock.profiles[i].color==0xffffff && !restored.clock.profiles[i].customColor &&
+            restored.clock.profiles[i].scale==100 && restored.clock.profiles[i].material==
+            lume::clock::kMaterialLiquid,
+            "new styles default to white after upgrade");
+    const std::string five=R"({"schemaVersion":3,"clock":{"enabled":true,"style":"pixel","profiles":{"welfare":)"+
+        profile+",\"mond\":"+profile+",\"insideDream\":"+profile+",\"sevenSegment\":"+profile+
+        ",\"pixel\":"+profile+"}},\"widgets\":[]}";
+    Expect(codec.Decode(five,restored) && restored.clock.style=="pixel" && restored.clock.Active().scale==170 &&
+        restored.clock.Active().color==0x123456,"previous five-style files retain active appearance");
+    Expect(!restored.clock.profiles[5].customColor && !restored.clock.profiles[6].customColor,
+        "styles six and seven default correctly when loading previous release");
+}
+
 void TestLegacyMigrationAndInvalidProfiles() {
     lume::settings::JsonSettingsCodec codec;
     lume::settings::SettingsSnapshot value;
@@ -87,6 +124,7 @@ int main() {
     TestClockPreferencesRoundTripWithoutLosingValues();
     TestInvalidClockPreferencesAreRejected();
     TestLegacyMigrationAndInvalidProfiles();
+    TestNewStylesAndExistingThreeProfileFiles();
     TestCorruptDocumentsCannotBePartiallyAccepted();
     return 0;
 }

@@ -1,5 +1,6 @@
 #include "platform/windows/calendar/native_calendar_window.h"
 #include "todo_test_support.h"
+#include <algorithm>
 #include <windowsx.h>
 using namespace lume;
 using namespace lume::platform::windows;
@@ -27,7 +28,7 @@ int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Utc time;Files files;int ids=0,refreshes=0,reads=0;bool changeZone=false;
     todo::TodoRepository repository(files,time,"isolated",[&]{return std::to_string(++ids);});repository.SwitchAccount("local");
-    calendar::Preferences preferences;preferences.enabled=true;preferences.Active()->hasPosition=true;preferences.Active()->x=80;preferences.Active()->y=80;
+    calendar::Preferences preferences;preferences.enabled=true;preferences.theme=calendar::Theme::Todo;preferences.Active()->hasPosition=true;preferences.Active()->x=80;preferences.Active()->y=80;
     NativeCalendarWindow window(GetModuleHandleW(nullptr),[](calendar::Action){},[]{},[]{return calendar::Date{2026,9,25};});
     CalendarTodoPort port{&time,[&]{++reads;return repository.Read();},[&](const todo::Command& c){return repository.Dispatch(c,At(2026,9,25,12));},[]{return At(2026,9,25,12);},[&]{++refreshes;if(changeZone){repository.SwitchAccount("local");changeZone=false;}}};
     window.BindTodos(port);window.RefreshTodos();Expect(reads==0,"disabled calendar does not copy or project todo repository");Expect(window.Configure(preferences)&&window.Start(),"integrated native calendar starts");Pump();Expect(refreshes==1,"start synchronizes timezone");
@@ -41,8 +42,11 @@ int main(){
     changeZone=true;SendMessageW(window.Handle(),WM_TIMECHANGE,0,0);Pump();Expect(!window.TodoEditor().IsOpen(),"scope change cancels old timezone draft");
     Click(window,window.Layout().create);Expect(window.TodoEditor().IsOpen(),"create opens the task sheet");
     Save(window.TodoEditor(),"add",R"({"title":"跨月日程","date":"2026-10-25","allDay":true,"days":1,"color":"none"})");Pump();
-    Expect(!window.TodoEditor().IsOpen()&&window.AgendaOpen()&&window.Model().Selected().month==10,"save switches month and opens agenda");
+    Expect(!window.TodoEditor().IsOpen()&&!window.AgendaOpen()&&window.Model().Selected().month==10,"todo save switches month and keeps its integrated board");
     Expect(GetFocus()==window.Handle(),"save restores keyboard focus to calendar");
+    preferences.theme=calendar::Theme::Spacious;Expect(window.Configure(preferences),"switch to classic for reminder-opened agenda");
+    Expect(window.OpenTodoById(repository.Read().tasks[0].id),"existing task remains reachable from its reminder");Pump();
+    Expect(window.TodoEditor().IsOpen(),"reminder entry opens existing editor without a header action");Close(window.TodoEditor());Pump();
     Expect(repository.Read().tasks.size()==1&&window.AgendaLayout().rows.size()==1,"saved task visible");
     Click(window,window.AgendaLayout().rows[0].edit);Close(window.TodoEditor());Pump();
     Expect(!window.TodoEditor().IsOpen()&&GetFocus()==window.Handle(),"Escape closes row editor and restores owner focus");
@@ -51,18 +55,22 @@ int main(){
     Click(window,window.AgendaLayout().rows[0].check);Expect(!repository.Read().tasks[0].completed,"checkbox restores");
     Click(window,window.AgendaLayout().rows[0].edit);Save(window.TodoEditor(),"update",R"({"id":")"+repository.Read().tasks[0].id+R"(","title":"修改成功"})");Pump();Expect(repository.Read().tasks[0].title==u8"修改成功","row editor commits update");
     Click(window,window.AgendaLayout().rows[0].remove);Expect(repository.Read().tasks[0].deletedAt.has_value()&&window.AgendaLayout().rows.empty(),"delete removes row with tombstone");
-    SendMessageW(window.Handle(),WM_KEYDOWN,VK_RETURN,0);Pump();Expect(!window.AgendaOpen(),"last deletion restores actual List keyboard target");
-    Click(window,window.Layout().list);
+    SendMessageW(window.Handle(),WM_KEYDOWN,VK_ESCAPE,0);Pump();Expect(!window.AgendaOpen(),"Escape closes the agenda after its last row is deleted");
     // Long rows must reveal the focused operation, not the entire row bottom.
     const auto selected=window.Model().Selected();
     for(int i=0;i<3;++i){auto c=Add(repository.Read().scope);c.patch.schedule=todo::Schedule{*time.FromLocal({selected,9+i}),*time.FromLocal({selected,10+i})};c.patch.notes=std::string(600,'W');Expect(repository.Dispatch(c,At(2026,9,25,12)).ok,"long row fixture");}
     window.RefreshTodos();preferences.Active()->width=320;preferences.Active()->height=320;Expect(window.Configure(preferences),"compact configure");
-    // Clicking List sets keyboard index 46; next Tab enters first checkbox.
-    if(window.AgendaOpen())Click(window,window.Layout().list);
-    Click(window,window.Layout().list);
-    SendMessageW(window.Handle(),WM_KEYDOWN,VK_TAB,0);SendMessageW(window.Handle(),WM_KEYDOWN,VK_DOWN,0);Pump();
+    const auto tasks=repository.Read().tasks;
+    const auto active=std::find_if(tasks.begin(),tasks.end(),[](const auto& task){return !task.deletedAt;});
+    Expect(active!=tasks.end()&&window.OpenTodoById(active->id),"open long-row agenda through existing reminder entry");Pump();Close(window.TodoEditor());Pump();
+    // The removed header buttons are not keyboard stops. From month title (1),
+    // traverse the remaining calendar controls to the first agenda checkbox (45).
+    Click(window,window.Layout().title);SendMessageW(window.Handle(),WM_KEYDOWN,VK_ESCAPE,0);Pump();
+    for(int i=0;i<44;++i)SendMessageW(window.Handle(),WM_KEYDOWN,VK_TAB,0);
+    SendMessageW(window.Handle(),WM_KEYDOWN,VK_DOWN,0);Pump();
     const auto agenda=window.AgendaLayout();Expect(agenda.rows.size()==3&&agenda.rows[1].row.height>agenda.list.height,"fixture row exceeds viewport");
     Expect(agenda.rows[1].check.y>=agenda.list.y-.1f&&agenda.rows[1].check.Bottom()<=agenda.list.Bottom()+.1f,"arrow focus checkbox remains visible on tall row");
+    preferences.theme=calendar::Theme::Todo;Expect(window.Configure(preferences),"return to todo create action");
     Click(window,window.Layout().create);Expect(window.TodoEditor().IsOpen(),"editor before stop");window.Stop();Pump();Expect(!window.TodoEditor().IsOpen(),"stop releases editor");
     changeZone=true;const auto old=repository.Read().scope.generation;Expect(window.Start(),"restart calendar");Expect(repository.Read().scope.generation>old,"restart synchronizes changed timezone");
     Click(window,window.Layout().create);const auto hwnd=window.Handle();DestroyWindow(hwnd);Pump();Expect(!window.IsRunning()&&!window.TodoEditor().IsOpen(),"owner destruction releases editor and port view");
@@ -77,7 +85,7 @@ int main(){
         if(mode==0||mode==3)Expect(dying->Start(),"start before destruction callback");
         armed=true;
         if(mode==0)dying->RefreshTodos();
-        else if(mode==3){const auto target=dying->Handle();const auto r=dying->Layout().list;const auto dpi=GetDpiForWindow(target);SendMessageW(target,WM_LBUTTONDOWN,0,MAKELPARAM(static_cast<int>((r.x+r.width/2)*dpi/96),static_cast<int>((r.y+r.height/2)*dpi/96)));}
+        else if(mode==3){const auto target=dying->Handle();const auto r=dying->Layout().create;const auto dpi=GetDpiForWindow(target);SendMessageW(target,WM_LBUTTONDOWN,0,MAKELPARAM(static_cast<int>((r.x+r.width/2)*dpi/96),static_cast<int>((r.y+r.height/2)*dpi/96)));}
         else Expect(!dying->Start(),"start reports destroyed port callback");
         Expect(!dying,"port callback safely destroys native window");
     }

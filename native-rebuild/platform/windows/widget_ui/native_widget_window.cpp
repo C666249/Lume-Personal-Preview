@@ -1,4 +1,5 @@
 #include "platform/windows/widget_ui/native_widget_window.h"
+#include "platform/windows/widget_ui/widget_corner.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
 #include "platform/windows/widget_ui/widget_snap_controller.h"
@@ -98,7 +99,10 @@ struct NativeWidgetWindow::State {
             prefs.x,prefs.y,1,1,nullptr,nullptr,instance,this);
         if(!window){configuring=false;return false;}
         if(!window_layer::Register(window,window_layer::Kind::Desktop)){configuring=false;Stop();return false;}
-        if(ports.canDropFiles)DragAcceptFiles(window,TRUE);
+        if(ports.canDropFiles){
+            DragAcceptFiles(window,TRUE);
+            SetPropW(window,lume::window_ids::FileDropProp,reinterpret_cast<HANDLE>(1));
+        }
         SetPropW(window,lume::window_ids::DesktopWidgetProp,reinterpret_cast<HANDLE>(1));dpi=GetDpiForWindow(window);if(!dpi)dpi=96;
         if(ports.bottom)SetPropW(window,lume::window_ids::DesktopBottomProp,reinterpret_cast<HANDLE>(1));
         if(ports.shelf)SetPropW(window,lume::window_ids::DesktopShelfProp,reinterpret_cast<HANDLE>(1));
@@ -153,7 +157,8 @@ struct NativeWidgetWindow::State {
     float Height()const{RECT r{};GetClientRect(window,&r);return static_cast<float>(r.bottom)*96/dpi;}
     float CornerRadius(float width,float height)const{
         if(ports.cornerRadius)return std::clamp(ports.cornerRadius(width,height),0.f,std::min(width,height)/2);
-        return std::max(22.f,std::min(width*.064705882353f,height*.061111111111f));
+        return std::clamp(widget_corner::Resolve(ports.glassScope,std::max(22.f,std::min(width*.064705882353f,height*.061111111111f))),
+            0.f,std::min(width,height)/2);
     }
     bool CloseAt(float x,float y)const{return ports.showCloseButton&&x>=Width()-26&&x<Width()-6&&y>=4&&y<24;}
     bool Paint(){
@@ -216,8 +221,8 @@ struct NativeWidgetWindow::State {
     void UpdateMaterial(){
         if(!window||stopping)return;
         if(prefs.solid||!ports.glass){if(material.State()!=WidgetMaterialState::Detached)material.Detach();return;}
-        LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted;
-        p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=1;
+        LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted?1u:0u;
+        p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=1;p.studioScope=ports.glassScope;
         p.cornerRadius=CornerRadius(Width(),Height());
         if(ports.revealBounds)if(const auto pane=ports.revealBounds(Width(),Height())){
             p.lensOverride=1;p.lensX=pane->x;p.lensY=pane->y;p.lensWidth=pane->width;p.lensHeight=pane->height;
@@ -263,12 +268,14 @@ struct NativeWidgetWindow::State {
         if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return;
         menu=true;
         const auto result=ports.menu?ports.menu(window,point,Bounds()):
-            LumeWidgetMenu::ShowActions(window,point,ports.canRefresh,false,false,false,prefs.frosted,ports.glass,prefs.locked);
+            LumeWidgetMenu::ShowActions(window,point,ports.canRefresh,false,false,false,prefs.frosted,ports.glass,prefs.locked,
+                false,0,false,ports.createLabel.empty()?nullptr:ports.createLabel.c_str());
         menu=false;
         Gdiplus::GdiplusShutdown(token);
         if(stopping||!window)return;
         switch(result){
             case 2:Action(WidgetAction::Refresh);break;
+            case LumeWidgetMenu::CreateCommand:Action(WidgetAction::Create);break;
             case 1:Action(WidgetAction::Close);break;case 8:Action(WidgetAction::Liquid);break;case 9:Action(WidgetAction::Frosted);break;
             case 10:Action(WidgetAction::Reset);break;case 11:Action(WidgetAction::Settings);break;case 12:Action(WidgetAction::Lock);break;
             default:if(result&&ports.menu&&ports.command){const auto callback=ports.command;callback(result,Bounds());}break;
@@ -315,6 +322,7 @@ struct NativeWidgetWindow::State {
         if(message==WM_WINDOWPOSCHANGED&&!s->stopping){s->SyncDisplay();if(!s->configuring)s->PublishVisibility();}
         if(message==window_layer::ContentVisibilityMessage()) {s->PublishVisibility();return 0;}
         if(message==WM_NCDESTROY)desktop_level::Forget(hwnd);
+        if(message==widget_corner::Message()){if(!s->stopping&&IsWindowVisible(hwnd))s->Paint();return 0;}
         if(message==desktop_level::Message()){
             if(!s->stopping&&IsWindowVisible(hwnd))desktop_level::Place(hwnd,false);
             return 0;
@@ -446,7 +454,7 @@ struct NativeWidgetWindow::State {
             case WM_CLOSE:s->Action(WidgetAction::Close);return 0;
             case WM_DROPFILES:DragFinish(reinterpret_cast<HDROP>(w));return 0;
             case WM_NCDESTROY:s->snap.Clear();RemovePropW(hwnd,lume::window_ids::DesktopWidgetProp);RemovePropW(hwnd,lume::window_ids::DesktopBottomProp);
-                RemovePropW(hwnd,lume::window_ids::DesktopShelfProp);RemovePropW(hwnd,widget_snap::Capability);RemovePropW(hwnd,widget_snap::ActiveEdges);
+                RemovePropW(hwnd,lume::window_ids::DesktopShelfProp);RemovePropW(hwnd,lume::window_ids::FileDropProp);RemovePropW(hwnd,widget_snap::Capability);RemovePropW(hwnd,widget_snap::ActiveEdges);
                 SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);if(s->window==hwnd)s->window=nullptr;break;
         }
         return DefWindowProcW(hwnd,message,w,l);
@@ -470,6 +478,11 @@ bool NativeWidgetWindow::Start(){return state_->Start();}
 void NativeWidgetWindow::Stop(){state_->Stop();}
 bool NativeWidgetWindow::Paint(){return state_->Paint();}
 bool NativeWidgetWindow::ContentVisible()const{return state_->ContentVisible();}
+void NativeWidgetWindow::SetGlassScope(uint32_t scope){
+    if(state_->ports.glassScope==scope)return;
+    state_->ports.glassScope=scope;
+    if(state_->window&&!state_->stopping)state_->Paint();
+}
 bool NativeWidgetWindow::PlacementFailed()const{return state_->placementFailed;}
 HWND NativeWidgetWindow::Handle()const{return state_->window;}
 widget::Preferences NativeWidgetWindow::Bounds()const{return state_->Bounds();}

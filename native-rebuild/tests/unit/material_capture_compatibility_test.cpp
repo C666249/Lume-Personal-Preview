@@ -114,5 +114,9 @@ int main() {
     ExpectCompatibilityFailure([&] {
         lume_glass::RequireCapturePermission([&] { return livePermission; },[] { return E_FAIL; });
     },E_ACCESSDENIED,"permission recheck detects a grant revoked after initialization");
+    Expect(lume_glass::CapturePermissionRequestable(3,ERROR_INSUFFICIENT_BUFFER),"a packaged process awaiting its prompt may ask");
+    Expect(!lume_glass::CapturePermissionRequestable(3,APPMODEL_ERROR_NO_PACKAGE),"an unpackaged process never asks");
+    for(const int status:{-1,0,1,2,4})
+        Expect(!lume_glass::CapturePermissionRequestable(status,ERROR_INSUFFICIENT_BUFFER),"denied, undeclared and granted states never ask");
     std::cout << "PASS material capture capability, permission and start ordering\n";
 }

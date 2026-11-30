@@ -7,7 +7,7 @@ import {weatherPage,weatherNotice,weatherStatus,weatherCities} from '../weather.
 
 const message=(fields={})=>({version:1,type:'weather-state',enabled:false,running:false,locked:false,
   material:'liquid-glass',materialStatus:'inactive',loadStatus:'fresh',error:'',width:320,height:152,
-  result:'snapshot',saved:false,city:'auto',loading:false,weatherError:'',cacheWriteFailed:false,hasWeather:false,systemLocation:'on',...fields});
+  result:'snapshot',saved:false,city:'auto',loading:false,weatherError:'',cacheWriteFailed:false,hasWeather:false,systemLocation:'on',instance:1,instances:1,...fields});
 const data={hasWeather:true,source:'met-norway',fetchedAt:1790401977566,sourceUpdatedAt:1790399929000,validAt:1790400000000,remainingDay:true};
 
 test('a widget the desktop layer refused reports its own error',()=>{

@@ -7,7 +7,7 @@ import {performancePage,performanceNotice,performanceStatus} from '../performanc
 
 const message=(fields={})=>({version:1,type:'performance-state',enabled:false,running:false,locked:false,
   material:'liquid-glass',materialStatus:'inactive',loadStatus:'fresh',error:'',width:340,height:216,
-  result:'snapshot',saved:false,...fields});
+  result:'snapshot',saved:false,style:'1',color:'#ffffff',instance:1,instances:1,...fields});
 const resourceGroup=(fields={})=>({
   workingSetBytes:1024*1024,privateBytes:512*1024,gpuDedicatedBytes:null,gpuSharedBytes:null,
   processCount:1,coverage:'complete',processes:[],
@@ -40,7 +40,7 @@ test('performance bridge accepts only complete defined commands and states',()=>
     assert.equal(bridge.send('performance',...c),false);
   assert.equal(validHostMessage(message()),true);
   assert.equal(validHostMessage({version:1,type:'navigate',page:'performance'}),true);
-  for(const fields of [{width:319},{height:203},{width:721},{height:721},{enabled:1},{extra:true},{saved:true},
+  for(const fields of [{width:151},{height:151},{width:721},{height:721},{enabled:1},{extra:true},{saved:true},
     {result:'other'},{error:'arbitrary'},{materialStatus:'glass'},{material:'solid'},{loadStatus:'backup'}])
     assert.equal(validHostMessage(message(fields)),false,JSON.stringify(fields));
   assert.equal(validHostMessage(message({result:'applied',saved:true,loadStatus:'loaded'})),true);
@@ -116,4 +116,15 @@ test('unavailable legacy resource counters stay out of the settings page',()=>{
   const html=performancePage(state);
   assert.equal(state.resourceSnapshot.nonWallpaper.workingSetBytes,null);
   assert.doesNotMatch(html,/data-resource-value|resource-overview/);
+});
+
+test('style and gauge colour are set from the settings page',()=>{
+  const sent=[];const bridge=createBridge({postMessage:v=>sent.push(v)});
+  for(const command of [['style','1'],['style','2'],['style','3'],['color']])assert.equal(bridge.send('performance',...command),true,command.join('|'));
+  assert.deepEqual(sent,['v1|performance|style|1','v1|performance|style|2','v1|performance|style|3','v1|performance|color']);
+  for(const command of [['style','4'],['style',2],['color','#ffffff']])assert.equal(bridge.send('performance',...command),false,command.join('|'));
+  for(const fields of [{style:'4'},{style:1},{color:'#FFF'},{color:'ffffff'},{color:0xffffff}])
+    assert.equal(validHostMessage(message(fields)),false,JSON.stringify(fields));
+  const state=reduce(initialState(),{type:'host',message:message({style:'2',color:'#ffb488'})});
+  assert.equal(state.performance.style,'2');assert.equal(state.performance.color,'#ffb488');
 });

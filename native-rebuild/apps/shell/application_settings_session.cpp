@@ -22,6 +22,7 @@ struct Job {
 };
 bool SavesPreferences(const Job& job) {
     return !job.restore && (job.command.action == ApplicationSettingsAction::Language ||
+        job.command.action == ApplicationSettingsAction::UiTheme ||
         job.command.action == ApplicationSettingsAction::BalancedMode ||
         job.command.action == ApplicationSettingsAction::ChooseGame || job.command.action == ApplicationSettingsAction::RemoveGame ||
         job.command.action == ApplicationSettingsAction::InterfaceScale ||
@@ -269,7 +270,12 @@ struct ApplicationSettingsSession::Impl {
         Completion completedJob;
         if (job.restore) service->Restore();
         else switch (job.command.action) {
+        case ApplicationSettingsAction::ChooseWallpaperDirectory:
+        case ApplicationSettingsAction::ChooseDataDirectory:
+        case ApplicationSettingsAction::PreviewInterfaceScale:
+            break;
         case ApplicationSettingsAction::Language: service->SetLanguage(job.command.language); break;
+        case ApplicationSettingsAction::UiTheme: service->SetUiTheme(job.command.uiTheme); break;
         case ApplicationSettingsAction::ChooseGame:
         case ApplicationSettingsAction::RemoveGame: {
             auto programs=service->State().preferences.gamePrograms;
@@ -417,7 +423,7 @@ struct ApplicationSettingsSession::Impl {
             if (!cancellation.cancelled || preferenceCancellation.cancelled) return;
         }
         if (!worker.joinable()) return;
-        const HANDLE finished = worker.native_handle();
+        const HANDLE finished = reinterpret_cast<HANDLE>(worker.native_handle());
         // The wallpaper actor may synchronously notify an owned UI window.
         // Service sent messages while waiting, without reentering page commands.
         while (MsgWaitForMultipleObjectsEx(1, &finished, INFINITE, QS_SENDMESSAGE,
@@ -473,7 +479,10 @@ std::optional<std::wstring> ApplicationSettingsSession::HandlePage(const ui::App
     }
     case ApplicationSettingsAction::RemoveGame:
     case ApplicationSettingsAction::Language:
+    case ApplicationSettingsAction::UiTheme:
+    case ApplicationSettingsAction::SetWallpaperDirectory:
     case ApplicationSettingsAction::InterfaceScale:
+    case ApplicationSettingsAction::PreviewInterfaceScale:
     case ApplicationSettingsAction::BalancedMode:
     case ApplicationSettingsAction::Autostart:
     case ApplicationSettingsAction::CheckUpdate:

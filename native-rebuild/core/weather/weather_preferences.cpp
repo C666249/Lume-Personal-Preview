@@ -17,8 +17,16 @@ bool DecodePreferences(const std::string& text,Preferences& out){
             return true;
         });
         Preferences p;
-        if(!value.is_object()||value.size()!=2||!value.contains("city")||!value["city"].is_string()||
+        // "style" is absent in files written before the styles existed.
+        const bool styled=value.is_object()&&value.contains("style");
+        if(!value.is_object()||value.size()!=(styled?3u:2u)||!value.contains("city")||!value["city"].is_string()||
             !value.contains("window"))return false;
+        if(styled){
+            if(!value["style"].is_number_integer())return false;
+            const auto style=value["style"].get<long long>();
+            if(style<1||style>4)return false;
+            p.style=static_cast<int>(style);
+        }
         p.city=value["city"].get<std::string>();
         if(!ValidCity(p.city)||!widget::Decode(value["window"].dump(),p.window,WindowLimits))return false;
         out=std::move(p);return true;
@@ -26,8 +34,8 @@ bool DecodePreferences(const std::string& text,Preferences& out){
 }
 bool EncodePreferences(const Preferences& p,std::string& out){
     std::string window;
-    if(!ValidCity(p.city)||!widget::Encode(p.window,window,WindowLimits))return false;
-    out="{\"city\":\""+p.city+"\",\"window\":"+window+"}";return true;
+    if(!ValidCity(p.city)||p.style<1||p.style>4||!widget::Encode(p.window,window,WindowLimits))return false;
+    out="{\"city\":\""+p.city+"\",\"style\":"+std::to_string(p.style)+",\"window\":"+window+"}";return true;
 }
 LoadedPreferences PreferencesStore::Load(const std::string& path)const{
     LoadedPreferences loaded;

@@ -122,6 +122,7 @@ bool Service::Save(const Preferences& preferences, bool saveAutostart, bool rest
                 (initializeAutostart_ ||
                  decoded.preferences.language != preferences.language ||
                  decoded.preferences.balancedMode != preferences.balancedMode ||
+                 decoded.preferences.uiTheme != preferences.uiTheme ||
                  decoded.preferences.gamePrograms != preferences.gamePrograms ||
                  decoded.preferences.interfaceScale != preferences.interfaceScale ||
                  decoded.preferences.autostart != autostartIntent_)) {
@@ -148,9 +149,16 @@ bool Service::Save(const Preferences& preferences, bool saveAutostart, bool rest
 }
 bool Service::SetLanguage(const std::string& language) {
     if (!Ready()) return false;
-    if (language != "zh-CN" && language != "en") { Fail("language-invalid"); return false; }
+    if (language != "zh-CN" && language != "zh-TW" && language != "en") { Fail("language-invalid"); return false; }
     auto next = state_.preferences;
     next.language = language;
+    return Save(next);
+}
+bool Service::SetUiTheme(const std::string& theme) {
+    if (!Ready()) return false;
+    if (theme != "dark-violet" && theme != "light-blue") { Fail("preferences-save"); return false; }
+    auto next = state_.preferences;
+    next.uiTheme = theme;
     return Save(next);
 }
 bool Service::SetGamePrograms(std::vector<std::string> programs) {

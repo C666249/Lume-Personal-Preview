@@ -21,14 +21,14 @@ struct AlmanacSession::Impl {
         path(std::move(path)),notify(std::move(notify)),openSettings(std::move(settings)),
         now(now?std::move(now):Now{LocalNow}),
         store(files?*files:localFiles,Limits),loaded(store.Load(this->path)),prefs(loaded.value),
-        window(instance,L"Lume 黄历",Limits,WidgetWindowPorts{
+        window(instance,L"Lume 黄历",Limits,lume::platform::windows::WithCreate(lume::platform::windows::WithGlassScope(WidgetWindowPorts{
             [this](WidgetCanvas& c,float w,float h){view.Draw(c,w,h);},
             [this](WidgetAction a,const auto& bounds){Native(a,bounds);},
             {},
             [this]{if(!stopped&&!applying&&this->notify)this->notify(State(),false);},
             [this](HWND h,UINT m,WPARAM w,LPARAM l){return Event(h,m,w,l);},
             [this](float w,float h){return view.Panels(w,h);}
-        }){}
+        },lume::platform::windows::glass_scope::Almanac),L"新建黄历")){}
     ~Impl(){Shutdown();}
     std::wstring State(bool applied=false,bool saved=false)const {
         return widget_session::StateJson({"almanac",prefs.enabled,Running(),prefs.locked,prefs.frosted?"frosted-glass":"liquid-glass",window.MaterialState(),loaded.state,error,prefs.width,prefs.height,applied,saved});
@@ -96,6 +96,7 @@ struct AlmanacSession::Impl {
     }
     void Native(WidgetAction action,const widget::Preferences& bounds){
         if(stopped||applying)return;
+        if(action==WidgetAction::Create){if(const auto another=create)another();return;}
         const auto request=materialSelection;
         if(request&&(action==WidgetAction::Liquid||action==WidgetAction::Frosted)){
             request(action==WidgetAction::Liquid?ui::PageCommand::AlmanacLiquidGlass:ui::PageCommand::AlmanacFrostedGlass,window.Handle());return;
@@ -145,6 +146,7 @@ struct AlmanacSession::Impl {
     }
     void Shutdown(){if(stopped)return;stopped=true;StopRuntime();}
     std::string path;Notify notify;std::function<void()> openSettings;Now now;MaterialSelectionHandler materialSelection;
+    std::function<void()> create;
     LocalSettingsFileStore localFiles;widget::PreferencesStore store;widget::LoadedPreferences loaded;widget::Preferences prefs;
     AlmanacView view;bool stopped=false,applying=false,timer=false;int focused=-1;std::wstring error;
     NativeWidgetWindow window;
@@ -154,6 +156,8 @@ AlmanacSession::AlmanacSession(HINSTANCE instance,std::string path,Notify notify
 AlmanacSession::~AlmanacSession()=default;
 bool AlmanacSession::Restore(){return impl_->Restore();}
 void AlmanacSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler){impl_->materialSelection=std::move(handler);}
+void AlmanacSession::SetCreateHandler(std::function<void()> handler){impl_->create=std::move(handler);}
+void AlmanacSession::SetGlassScope(uint32_t scope){impl_->window.SetGlassScope(scope);}
 std::optional<std::wstring> AlmanacSession::HandlePage(ui::PageCommand command){return impl_->HandlePage(command);}
 std::wstring AlmanacSession::State()const{return impl_->State();}
 void AlmanacSession::Shutdown(){impl_->Shutdown();}

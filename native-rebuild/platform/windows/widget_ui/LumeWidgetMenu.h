@@ -7,15 +7,17 @@ class LumeWidgetMenu
 {
 public:
 	// 共用 Windows 原生菜单交互；返回命令由调用方处理，0 为取消。
-	// ShowActions: 10 恢复默认，11 打开设置，其余命令保持调用方约定。
-	static UINT ShowActions(HWND owner, POINT position, bool canRefresh, bool canCreate, bool compact = false, bool list = false, bool frosted = false, bool canMaterial = false, bool locked = false, bool canCalendarTheme = false, int calendarTheme = 0, bool solid = false);
+	// ShowActions: 11 打开设置，其余命令保持调用方约定。
+	// createLabel: "新建天气" and the like, the first entry when given; it returns CreateCommand.
+	static constexpr UINT CreateCommand = 1460;
+	static UINT ShowActions(HWND owner, POINT position, bool canRefresh, bool canCreate, bool compact = false, bool list = false, bool frosted = false, bool canMaterial = false, bool locked = false, bool canCalendarTheme = false, int calendarTheme = 0, bool solid = false, const wchar_t* createLabel = nullptr);
 	static UINT Show(HWND owner, POINT position, int x, int y,
-		int scalePercent, bool locked, int timeStyle = 0);
+		int scalePercent, bool locked, int timeStyle = 0, int material = -1);
     // Radial popup has no draggable position; command 13 opens shortcut settings.
 	static UINT ShowRadial(HWND owner, POINT position, bool frosted);
     static constexpr UINT OrganizerRemoveIcon=13, OrganizerDeleteIcon=14;
     static UINT ShowOrganizer(HWND, POINT, bool collapsed, bool list, bool frosted, bool locked,
-                              bool item = false, bool canDelete = false);
+                              bool canDelete = false, bool canRemove = false);
     // 50 edit, 51 delete, 52 new task, 53 new checklist; other widget commands unchanged.
     static UINT ShowTodayTodo(HWND, POINT, bool item, bool writable, bool canCreate, bool frosted, bool locked, bool solid = false);
     static UINT ShowNotes(HWND owner, POINT position, bool frosted, bool locked);
@@ -43,6 +45,24 @@ public:
 		Scope scope = Scope::Desktop);
 	static UINT ShowScreenshotPin(HWND owner, POINT position);
 	// Audio spectrum: 30 + style index, IDM_LUME_WIDGET_SIZE_FIRST.. for 50..300%,
-	// shared position commands, then 11 settings, 12 lock, 10 reset, 1 close.
-	static UINT ShowSpectrum(HWND owner, POINT position, int style, int scalePercent, bool locked, int x, int y);
+	// shared position commands, then 11 settings, 12 lock and 1 close.
+	// 天气：样式子菜单返回 WeatherStyleCommand + 0..3，其余同 ShowActions。
+	static constexpr UINT WeatherStyleCommand = 1440;
+	static UINT ShowWeather(HWND owner, POINT position, int style, bool frosted, bool locked, const wchar_t* createLabel = nullptr);
+	// 性能：样式子菜单返回 PerformanceStyleCommand + 0..1；样式二另有组件颜色 (IDM_LUME_WIDGET_COLOR)。
+	static constexpr UINT PerformanceStyleCommand = 1450;
+	// A widget with actions of its own and a list of styles (the tomato timer,
+	// the countdown). Returns PanelActionCommand + the entry's index,
+	// PanelStyleCommand + the style's index, or the usual 1/8/9/11/12 and
+	// CreateCommand.
+	static constexpr UINT PanelStyleCommand = 1480;
+	static constexpr UINT PanelActionCommand = 1500;  // Styles take 1480..1499.
+	enum class PanelIcon { None, Refresh, Reset, Color };
+	struct PanelEntry { std::wstring label; PanelIcon icon = PanelIcon::None; };
+	static UINT ShowPanel(HWND owner, POINT position, const std::vector<PanelEntry>& actions, const wchar_t* styleTitle,
+		const std::vector<std::wstring>& styles, int style, bool frosted, bool locked, const wchar_t* createLabel = nullptr);
+	// 日历样式五..八 (the square styles): CalendarSquareCommand + 0..3.
+	static constexpr UINT CalendarSquareCommand = 1470;
+	static UINT ShowPerformance(HWND owner, POINT position, int style, bool frosted, bool locked, const wchar_t* createLabel = nullptr);
+	static UINT ShowSpectrum(HWND owner, POINT position, int style, int scalePercent, bool locked, int x, int y, const wchar_t* createLabel = nullptr);
 };

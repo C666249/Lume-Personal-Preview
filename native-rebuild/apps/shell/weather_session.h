@@ -16,6 +16,10 @@ public:
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
     // Keep the same weather worker alive for another view, without showing the widget.
     bool SetSharedConsumer(bool);
+    // 新建天气 in the right-click menu; the entry is shown once this is set.
+    void SetCreateHandler(std::function<void()>);
+    // Whose glass settings and corner radius this widget uses (glass_scope.h).
+    void SetGlassScope(uint32_t scope);
     std::optional<std::wstring> HandlePage(ui::PageCommand);
     std::wstring State()const;
     void Shutdown();

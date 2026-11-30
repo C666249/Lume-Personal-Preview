@@ -8,7 +8,7 @@ namespace lume::platform::windows {
 struct WidgetRect { float x=0,y=0,width=0,height=0; };
 struct WidgetBitmap { unsigned width=0,height=0;std::vector<std::uint32_t> pixels; };
 enum class WidgetTextAlign { Left,Center,Right };
-enum class WidgetTextWeight { Normal=400,Medium=500,Semibold=600,Bold=700 };
+enum class WidgetTextWeight { Light=300,Normal=400,Medium=500,Semibold=600,Bold=700 };
 // Transparent foreground only. Glass is owned by WidgetMaterialRuntime.
 // A live canvas retains its bitmap/brush and bounded text formats between draws;
 // factories are weakly shared and released with the last canvas.
@@ -52,6 +52,7 @@ public:
     // the scoped group; no extra raster surface is created.
     void Scale(float value);
     void Rounded(WidgetRect,float radius,std::uint32_t rgb,float alpha=1);
+    void DashedRounded(WidgetRect,float radius,std::uint32_t rgb,float alpha=1,float thickness=1);
     // The ellipse inscribed in the rect.
     void Ellipse(WidgetRect,std::uint32_t rgb,float alpha=1);
     // Clockwise degrees from twelve o'clock; a 360-degree sweep draws a ring.

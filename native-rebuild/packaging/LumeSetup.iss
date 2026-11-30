@@ -5,7 +5,7 @@
 #error OutputDir must be supplied by package-original-pages.ps1
 #endif
 #ifndef OutputBaseFilename
-#define OutputBaseFilename "LumeSetup-1.1.4"
+#define OutputBaseFilename "LumeSetup-1.1.5"
 #endif
 #ifndef IconFile
 #error IconFile must be supplied by package-original-pages.ps1
@@ -38,7 +38,7 @@ SignToolRetryCount=1
 #endif
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
 AppName=Lume
-AppVersion=1.1.4
+AppVersion=1.1.5
 AppPublisher=Lume
 AppPublisherURL=https://lumedesktop.com/
 AppSupportURL=https://lumedesktop.com/
@@ -55,6 +55,15 @@ SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\LumeShell.exe
 Compression=lzma2/ultra64
 SolidCompression=yes
+#ifdef LumeParallelCompression
+; Quick packages only: the stream is cut into 192 MB blocks that are compressed
+; side by side. Each block thread needs several hundred megabytes at this level,
+; more than the 32-bit compiler can address, so the compressor runs in its own
+; 64-bit process.
+LZMANumBlockThreads=3
+LZMABlockSize=196608
+LZMAUseSeparateProcess=yes
+#endif
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 PrivilegesRequired=admin
@@ -65,11 +74,11 @@ CloseApplications=no
 RestartApplications=no
 LanguageDetectionMethod=uilanguage
 ShowLanguageDialog=yes
-VersionInfoVersion=1.1.4
+VersionInfoVersion=1.1.5
 VersionInfoCompany=Lume
 VersionInfoDescription=Lume Setup
 VersionInfoProductName=Lume
-VersionInfoProductVersion=1.1.4
+VersionInfoProductVersion=1.1.5
 
 [Languages]
 Name: "chinesesimp"; MessagesFile: "{#SourcePath}\installer-languages\ChineseSimplified.isl"

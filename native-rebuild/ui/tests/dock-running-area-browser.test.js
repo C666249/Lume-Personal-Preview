@@ -7,7 +7,9 @@ import {createBrowserHarness} from './component-settings-browser.mjs';
 test('Dock running-area switch uses the real page, acknowledgement and saved state in both languages',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:90000,
 },async t=>{
-  const output=fileURLToPath(new URL('../../../build-artifacts/native-rebuild/browser/dock-running-area/',import.meta.url));
+  const resetOnly=process.env.LUME_DOCK_RESET_ONLY==='1';
+  const output=process.env.LUME_DOCK_BROWSER_OUTPUT||
+    fileURLToPath(new URL('../../../build-artifacts/native-rebuild/browser/dock-running-area/',import.meta.url));
   const harness=await createBrowserHarness(output);
   try {
     for(const language of ['zh-CN','en'])for(const width of [1536,680])await t.test(`${language} ${width}`,async()=>{
@@ -31,7 +33,7 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
               else if(['screen','animationDuration','reflectionRatio','reflectionTransparency'].includes(key))state[key]=Number(value);
               else if(key==='material'||key==='edge')state[key]=value;
               else if(key==='summonShortcut')Object.assign(state,{summonShortcutCode:Number(value),summonHotkeyRegistered:!!Number(value)});
-              else if(key==='reset')Object.assign(state,{screen:1,showRunning:true,runningPreview:false,showStartMenu:true,launchpadEnabled:true,edge:'bottom',material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,
+              else if(key==='reset')Object.assign(state,{screen:1,showRunning:true,showStartMenu:true,launchpadEnabled:true,edge:'bottom',material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,
                 iconScale:100,position:50,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100});
               else throw new Error(`Unexpected Dock action ${key}`);
               localStorage.setItem('dock-running-area-test',JSON.stringify(state));
@@ -72,6 +74,31 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           await page.screenshot({path:path.join(harness.output,`dock-running-${language}-${width}-${name}.png`),fullPage:true});
         };
         await page.goto(harness.origin);await openSettings();
+        if(resetOnly){
+          const preview=page.locator('[data-dock-running-style]').getByRole('button',{
+            name:language==='en'?'Preview':'预览',exact:true,
+          });
+          const reset=page.locator('[data-action="dock-reset"]');
+          await preview.click();
+          assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|runningPreview|true');
+          await page.evaluate(()=>runningAreaFixture.reply());
+          assert.equal(await preview.getAttribute('aria-pressed'),'true');
+          await toggle.click();
+          await page.evaluate(()=>runningAreaFixture.reply());
+          assert.equal(await toggle.getAttribute('aria-checked'),'false');
+          await reset.click();
+          assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|reset');
+          await page.evaluate(()=>runningAreaFixture.reply());
+          assert.equal(await toggle.getAttribute('aria-checked'),'true');
+          assert.equal(await preview.getAttribute('aria-pressed'),'true');
+          await page.reload();await openSettings();
+          assert.equal(await preview.getAttribute('aria-pressed'),'true');
+          await capture('reset-with-preview');
+          assert.deepEqual(errors,[]);
+          report.cases.push('running area re-enabled and Preview retained through reset and reload');
+          report.passed=true;
+          return;
+        }
         assert.equal(await toggle.getAttribute('aria-label'),language==='en'?'Running apps':'运行区');
         assert.equal(await toggle.getAttribute('aria-checked'),'true','old snapshots default to visible running apps');
         assert.equal(await toggle.locator('..').locator('.setting-help').count(),0,
@@ -253,8 +280,8 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
         assert.equal(await toggle.getAttribute('aria-checked'),'true','native reset restores default on');
         await page.reload();await openSettings();
         assert.equal(await toggle.getAttribute('aria-checked'),'true');
-        assert.equal(await icons.getAttribute('aria-pressed'),'true');
-        report.cases.push('reset default survives new page');await capture('reset-on');
+        assert.equal(await preview.getAttribute('aria-pressed'),'true','the selected preview style survives reset and reload');
+        report.cases.push('running area default and selected style survive reload');await capture('reset-on');
         await dockTab.click();assert.ok(await page.locator('#dock-reflection-ratio').isDisabled());
         assert.equal(await page.locator('#dock-reflection-ratio').inputValue(),'50');
         assert.equal(await page.locator('#dock-reflection-transparency').inputValue(),'50');

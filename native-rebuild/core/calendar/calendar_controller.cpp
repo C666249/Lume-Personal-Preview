@@ -34,12 +34,12 @@ bool CalendarController::Handle(Action action) {
         }
         break;
     }
-    case ActionType::Material: next.material = static_cast<Material>(action.value); break;
-    case ActionType::TextColor: next.textColor = {action.value,action.secondary}; break;
-    case ActionType::HighlightColor: next.highlightColor = {action.value,action.secondary}; break;
+    case ActionType::Material: next.ActiveAppearance().material = static_cast<Material>(action.value); break;
+    case ActionType::TextColor: next.ActiveAppearance().textColor = {action.value,action.secondary}; break;
+    case ActionType::HighlightColor: next.ActiveAppearance().highlightColor = {action.value,action.secondary}; break;
     case ActionType::PanelColor:
-        next.panelColor = {action.value,action.secondary};
-        next.material = Material::Solid;
+        next.ActiveAppearance().panelColor = {action.value,action.secondary};
+        next.ActiveAppearance().material = Material::Solid;
         break;
     case ActionType::BoardView:
         if (action.value < 0 || action.value > 3) return false;
@@ -53,18 +53,12 @@ bool CalendarController::Handle(Action action) {
         *next.Active() = {action.value,action.secondary,action.width,action.height,true};
         break;
     case ActionType::Reset: {
-        next = Preferences{};
-        next.enabled = state_.enabled;
-        for (std::size_t i = 0; i < next.profiles.size(); ++i) {
-            next.profiles[i].x = state_.profiles[i].x;
-            next.profiles[i].y = state_.profiles[i].y;
-            next.profiles[i].hasPosition = state_.profiles[i].hasPosition;
-        }
-        if (state_.enabled && runtime_.IsRunning() && state_.Active()->hasPosition) {
-            next.Active()->x = state_.Active()->x;
-            next.Active()->y = state_.Active()->y;
-            next.Active()->hasPosition = true;
-        }
+        Preferences defaults;
+        defaults.theme = next.theme;
+        next.ActiveAppearance() = defaults.ActiveAppearance();
+        next.Active()->width = defaults.Active()->width;
+        next.Active()->height = defaults.Active()->height;
+        if (next.theme == Theme::Todo) next.boardView = defaults.boardView;
         break;
     }
     default: return false;

@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
     }
     Fixture external;
     Check(external.service.Load(), "load new preferences");
-    external.file.value = {ReadStatus::Loaded, R"({"version":4})"};
+    external.file.value = {ReadStatus::Loaded, R"({"version":5})"};
     Check(!external.service.SetLanguage("en") && external.file.writes == 0 &&
           external.service.State().error == "preferences-version", "revalidate externally upgraded file before every save");
 
@@ -531,7 +531,7 @@ int main(int argc, char** argv) {
 
     Fixture disabledUpdates;
     Check(disabledUpdates.service.Load() && disabledUpdates.service.BeginCheck(), "load compatible update fixture");
-    disabledUpdates.service.FinishCheck({{"available", "1.1.4", 0}, {}});
+    disabledUpdates.service.FinishCheck({{"available", "1.1.5", 0}, {}});
     Check(disabledUpdates.service.State().update.status == "available",
           "compatible release remains available for the native downloader");
     disabledUpdates.service.UnsupportedUpdate();
@@ -540,7 +540,8 @@ int main(int argc, char** argv) {
     Check(disabledUpdates.service.State().error == "update-disabled", "repeated disabled operations do not mislabel a compatible source");
     const auto jsonText = SerializeSnapshot(startup.service.State());
     const auto json = nlohmann::json::parse(jsonText);
-    Check(json.size() == 13 && json.at("gamePrograms").is_array() && json.at("version") == 1 && json.at("type") == "app-settings-state" &&
+    Check(json.size() == 14 && json.at("gamePrograms").is_array() && json.at("uiTheme") == "dark-violet" &&
+          json.at("version") == 1 && json.at("type") == "app-settings-state" &&
           json.at("revision").is_number_unsigned() && json.at("update").size() == 3 &&
           json.at("dataDirectory").is_string() && json.at("wallpaperDirectory").is_string(),
           "fixed public snapshot contract");
@@ -553,6 +554,13 @@ int main(int argc, char** argv) {
           "minimum interface scale is saved and confirmed");
     Check(scale.service.SetLanguage("zh-CN")&&DecodePreferences(scale.file.value.bytes).preferences.interfaceScale==50,
           "other preferences preserve the interface scale");
+    Check(scale.service.SetLanguage("zh-TW")&&DecodePreferences(scale.file.value.bytes).preferences.language=="zh-TW",
+          "traditional Chinese language persists through the application settings service");
+    Check(scale.service.SetUiTheme("light-blue")&&DecodePreferences(scale.file.value.bytes).preferences.uiTheme=="light-blue",
+          "light theme persists while preserving existing preferences");
+    const auto themeBytes=scale.file.value.bytes;
+    Check(!scale.service.SetUiTheme("bright-red")&&scale.file.value.bytes==themeBytes,
+          "unsupported themes are rejected without writing preferences");
     const auto scaleBytes=scale.file.value.bytes;
     const auto scaleWrites=scale.file.writes;
     for(const int invalid:{49,76,-1,100})Check(!scale.service.SetInterfaceScale(invalid)&&
@@ -564,7 +572,7 @@ int main(int argc, char** argv) {
     Check(scale.service.SetInterfaceScale(75)&&DecodePreferences(scale.file.value.bytes).preferences.interfaceScale==75,
           "interface scale can restore the exact current layout");
     for(const auto* invalid:{"49","76","62.5","true","\"60\"","null","18446744073709551615"}) {
-        const auto bytes=std::string(R"({"version":3,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":)")+invalid+"}";
+        const auto bytes=std::string(R"({"version":4,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":)")+invalid+R"(,"uiTheme":"dark-violet"})";
         Check(!DecodePreferences(bytes).error.empty(),"persisted scale is a bounded integer");
     }
     const std::vector<std::string> games={"C:/Games/Example.exe"};

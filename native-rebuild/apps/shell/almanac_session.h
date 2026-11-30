@@ -18,6 +18,10 @@ public:
     ~AlmanacSession();
     bool Restore();
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
+    // 新建黄历 in the right-click menu.
+    void SetCreateHandler(std::function<void()>);
+    // Whose glass settings and corner radius this widget uses (glass_scope.h).
+    void SetGlassScope(uint32_t scope);
     std::optional<std::wstring> HandlePage(ui::PageCommand);
     std::wstring State()const;
     void Shutdown();

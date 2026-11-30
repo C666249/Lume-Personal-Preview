@@ -1,4 +1,5 @@
 #include "platform/windows/clock/native_clock_window.h"
+#include "platform/windows/widget_ui/widget_corner.h"
 #include "platform/windows/clock/clock_window_bounds.h"
 #include "platform/windows/clock/clock_renderer.h"
 #include "platform/windows/widget_ui/StdAfx.h"
@@ -16,7 +17,7 @@
 namespace lume::platform::windows {
 namespace {
 constexpr wchar_t kClass[]=L"LumeNativeDesktopClock";
-constexpr UINT_PTR kMinuteTimer=1;
+constexpr UINT_PTR kRefreshTimer=1;
 constexpr UINT_PTR kSnapTimer=2;
 constexpr UINT_PTR kDragSnapTimer=3;
 constexpr UINT kRefreshDpi=WM_APP+0x471;
@@ -38,7 +39,7 @@ NativeClockWindow::NativeClockWindow(HINSTANCE instance,std::function<void(clock
 NativeClockWindow::~NativeClockWindow() { *alive_=false; Dispose(); }
 
 bool NativeClockWindow::Configure(clock::Style style,const clock::Appearance& appearance) {
-    if (disposed_ || clock::Index(style)>2 || !clock::ValidAppearance(appearance)) return false;
+    if (disposed_ || clock::Index(style)>=clock::kStyleCount || !clock::ValidAppearance(appearance)) return false;
     const auto oldAppearance=appearance_;
     const auto oldStyle=style_;
     appearance_=appearance;
@@ -52,6 +53,7 @@ bool NativeClockWindow::Configure(clock::Style style,const clock::Appearance& ap
         appearance_=oldAppearance; style_=oldStyle;
         return false;
     }
+    if (style_!=oldStyle) ArmRefreshTimer();
     return true;
 }
 
@@ -75,7 +77,7 @@ bool NativeClockWindow::Start() {
     if(!dpi_) dpi_=96;
     if(!Paint()) { Stop(); return false; }
     ShowAtDesktopLevel(window_);
-    ArmMinuteTimer();
+    ArmRefreshTimer();
     return true;
 }
 
@@ -83,11 +85,12 @@ void NativeClockWindow::Stop() {
     ClearSnapGuides();
     if(window_) {
         const HWND closing=window_;
-        KillTimer(closing,kMinuteTimer);
+        KillTimer(closing,kRefreshTimer);
         KillTimer(closing,kSnapTimer);
         KillTimer(closing,kDragSnapTimer);
         dragging_=false;
         if(GetCapture()==closing) ReleaseCapture();
+        material_.Detach();
         DestroyWindow(closing);
         window_=nullptr;
     }
@@ -104,9 +107,10 @@ void NativeClockWindow::Suspend() {
     dragging_=false;if(GetCapture()==window_)ReleaseCapture();
     ClearSnapGuides();widget_snap::SetEdges(window_,0);
     suspended_=true;
-    KillTimer(window_,kMinuteTimer);
+    KillTimer(window_,kRefreshTimer);
     window_layer::WantHidden(window_);
     ShowWindow(window_,SW_HIDE);
+    material_.Detach();
     renderer_.reset();
 }
 void NativeClockWindow::Resume() {
@@ -116,7 +120,7 @@ void NativeClockWindow::Resume() {
     suspended_=false;
     if(!Paint()) { suspended_=true; renderer_.reset(); return; }
     ShowAtDesktopLevel(window_);
-    ArmMinuteTimer();
+    ArmRefreshTimer();
 }
 void NativeClockWindow::Dispose() { Stop(); disposed_=true; handler_={}; }
 
@@ -150,7 +154,10 @@ bool NativeClockWindow::Paint() {
     if(!window_ || !renderer_ || suspended_) return false;
     SYSTEMTIME time{}; GetLocalTime(&time);
     ClockBitmap bitmap;
-    if(!renderer_->Render(style_,appearance_,time,dpi_,bitmap)) return false;
+    // Without a glass surface behind it the body draws its own dark card.
+    const bool fallback=appearance_.material!=clock::kMaterialNone && material_.State()==WidgetMaterialState::TransparentFallback;
+    renderer_->SetGlassScope(glassScope_);
+    if(!renderer_->Render(style_,appearance_,time,dpi_,bitmap,fallback)) return false;
     const auto guides=snapEdges_|dragSnap_.Edges();
     widget_snap::DrawBitmapEdges(bitmap.pixels,bitmap.width,bitmap.height,guides,static_cast<unsigned>(std::max(1,MulDiv(2,static_cast<int>(dpi_),96))));
     widget_snap::SetEdges(window_,guides);
@@ -172,7 +179,7 @@ bool NativeClockWindow::Paint() {
         // the glyphs, but only close to them: the rest of the window's box stays
         // fully clear, so the Dock or desktop icons under it keep their clicks.
         // A user-selected alpha of zero remains completely invisible/click-through.
-        if (!appearance_.customColor || appearance_.alpha != 0) {
+        if (!bitmap.panel && (!appearance_.customColor || appearance_.alpha != 0)) {
             auto* hitPixels=static_cast<std::uint32_t*>(pixels);
             const int w=size_.cx,h=size_.cy,reach=std::max(1,MulDiv(8,static_cast<int>(dpi_),96));
             // Box dilation of the drawn pixels: rows first, then columns.
@@ -208,14 +215,33 @@ bool NativeClockWindow::Paint() {
     if(dib) DeleteObject(dib);
     if(memory) DeleteDC(memory);
     if(screen) ReleaseDC(nullptr,screen);
+    if(success) UpdateMaterial(bitmap.cornerRadius);
     return success;
 }
 
-void NativeClockWindow::ArmMinuteTimer() {
+void NativeClockWindow::UpdateMaterial(float cornerRadius) {
+    if(appearance_.material==clock::kMaterialNone) {
+        if(material_.State()!=WidgetMaterialState::Detached) material_.Detach();
+        return;
+    }
+    // The clock repaints every second; the surface only changes with its shape or kind.
+    const bool attached=material_.State()!=WidgetMaterialState::Detached;
+    if(attached && attachedMaterial_==appearance_.material && attachedRadius_==cornerRadius &&
+       attachedSize_.cx==size_.cx && attachedSize_.cy==size_.cy) return;
+    LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
+    p.frosted=appearance_.material==clock::kMaterialFrosted;p.opticalProfile=p.frosted ? 1u : 6u;
+    p.lightForeground=1;p.studioScope=glassScope_;p.cornerRadius=cornerRadius;
+    BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);p.reducedMotion=!animation;
+    p.contactX=-.62f;p.contactY=-.85f;
+    if(attached) material_.Update(p); else material_.Attach(p);
+    attachedMaterial_=appearance_.material;attachedRadius_=cornerRadius;attachedSize_=size_;
+}
+
+void NativeClockWindow::ArmRefreshTimer() {
     if(!window_ || suspended_) return;
     SYSTEMTIME time{}; GetLocalTime(&time);
-    const UINT delay=(60u-time.wSecond)*1000u-time.wMilliseconds;
-    SetTimer(window_,kMinuteTimer,std::max(1u,delay),nullptr);
+    const UINT delay=(clock::ShowsSeconds(style_) ? 1u : 60u-time.wSecond)*1000u-time.wMilliseconds;
+    SetTimer(window_,kRefreshTimer,std::max(1u,delay),nullptr);
 }
 
 void NativeClockWindow::Dispatch(clock::Action action) {
@@ -252,14 +278,16 @@ void NativeClockWindow::ShowMenu(POINT position) {
     const auto alive=alive_;
     const HWND owner=window_;
     const UINT command=LumeWidgetMenu::Show(owner,position,appearance_.x,appearance_.y,appearance_.scale,
-                                          appearance_.locked,static_cast<int>(style_));
+                                          appearance_.locked,static_cast<int>(style_),appearance_.material);
     if(!*alive) return;
     if(window_!=owner || !IsWindow(owner)) { menuOpen_=false; return; }
     clock::Action action{};
     bool accepted=true;
-    if(command>=15 && command<=17) action={clock::ActionType::SelectStyle,static_cast<int>(command)-15};
+    if(command>=15 && command<15+clock::kStyleCount) action={clock::ActionType::SelectStyle,static_cast<int>(command)-15};
+    else if(command>=7 && command<=9) action={clock::ActionType::Material,static_cast<int>(command)-7};
     else if(command>=IDM_LUME_WIDGET_SIZE_FIRST && command<=IDM_LUME_WIDGET_SIZE_LAST)
         action={clock::ActionType::Scale,50+(static_cast<int>(command)-IDM_LUME_WIDGET_SIZE_FIRST)*10};
+    else if(command==LumeWidgetMenu::CreateCommand) action={clock::ActionType::Create};
     else if(command==IDM_CLOSESKIN) action={clock::ActionType::Enable,0};
     else if(command==IDM_LUME_WIDGET_LOCK) action={clock::ActionType::Lock,appearance_.locked ? 0 : 1};
     else if(command==11) action={clock::ActionType::OpenSettings};
@@ -291,6 +319,7 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
     }
     if(!self) return DefWindowProcW(window,message,wparam,lparam);
     if(message==WM_WINDOWPOSCHANGING) desktop_level::Changing(lparam);  // stays at desktop level when activated
+    if(message==widget_corner::Message()) { if(!self->suspended_&&IsWindowVisible(window)) self->Paint(); return 0; }
     if(message==desktop_level::Message()) {
         if(!self->suspended_&&IsWindowVisible(window)) desktop_level::Place(window,false);
         return 0;
@@ -317,9 +346,10 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
     case WM_TIMER:
         if(wparam==kDragSnapTimer){KillTimer(window,kDragSnapTimer);self->dragSnap_.Clear();self->Paint();return 0;}
         if(wparam==kSnapTimer){KillTimer(window,kSnapTimer);self->snapEdges_=0;self->snapSource_=nullptr;self->Paint();return 0;}
-        if(wparam==kMinuteTimer) { KillTimer(window,kMinuteTimer); self->Paint(); self->ArmMinuteTimer(); }
+        if(wparam==kRefreshTimer) { KillTimer(window,kRefreshTimer); self->Paint(); self->ArmRefreshTimer(); }
         return 0;
-    case WM_TIMECHANGE: self->Paint(); self->ArmMinuteTimer(); return 0;
+    case WM_TIMECHANGE: self->Paint(); self->ArmRefreshTimer(); return 0;
+    case LumeMaterialStatusChangedMessage: self->Paint(); return 0;
     case WM_DISPLAYCHANGE: self->Paint(); return 0;
     case WM_DPICHANGED: self->dpi_=HIWORD(wparam); PostMessageW(window,kRefreshDpi,0,0); return 0;
     case kRefreshDpi: self->Paint(); return 0;
@@ -370,7 +400,7 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
     case WM_CLOSE: self->Dispatch({clock::ActionType::Enable,0}); return 0;
     case WM_NCDESTROY:
         desktop_level::Forget(window);
-        KillTimer(window,kMinuteTimer);
+        KillTimer(window,kRefreshTimer);
         KillTimer(window,kSnapTimer);
         KillTimer(window,kDragSnapTimer);self->dragSnap_.Clear();
         RemovePropW(window,widget_snap::Capability);

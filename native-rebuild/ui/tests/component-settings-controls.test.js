@@ -18,11 +18,11 @@ import {installStartupBrowserApis} from './startup-dom.mjs';
 
 const components=[
   ['clock',clockPage,['clock-style']],
-  ['calendar',calendarPage,['calendar-theme','calendar-material','calendar-textColor','calendar-highlightColor']],
+  ['calendar',calendarPage,['calendar-theme','calendar-material','calendar-panelColor','calendar-textColor','calendar-highlightColor']],
   ['weather',weatherPage,['weather-material']],
   ['almanac',almanacPage,['almanac-material']],
   ['performance',performancePage,['performance-material']],
-  ['organizer',organizerPage,['organizer-material']],
+  ['organizer',organizerPage,['organizer-material','organizer-icon-scale','organizer-icon-spacing','organizer-show-names']],
   ['icons',desktopIconsPage,['icons-autoHide','icons-delay','icons-restoreOnInput']],
   ['taskbar',taskbarPage,['taskbar-transparent','taskbar-autoHide']],
   ['minimize',minimizePage,['minimize-durationMs','minimize-restore','minimize-launch','minimize-multiMonitor',

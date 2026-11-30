@@ -23,6 +23,12 @@ class GlassScene {
     bool desktopIconView;
     bool nativeSurface;
     std::shared_ptr<GlassCaptureRegistry::SurfaceFeed> surface;
+    // The redraw of `surface` this source was collected at. It has to be a
+    // copy: the feed object is shared with the previous scene's sources, so
+    // comparing through the pointer compares a number with itself, and a
+    // glass kept what the one below it had drawn before (its shadow carries
+    // the desktop behind it, e.g. icons that have since been hidden).
+    ULONGLONG surfaceRevision = 0;
   };
   std::shared_ptr<Graphics> graphics;
   std::shared_ptr<lume_glass::WakeSignal> wake;
@@ -40,6 +46,9 @@ class GlassScene {
   ComPtr<ID3D11BlendState> blend;
   std::unordered_map<HWND, std::unique_ptr<Layer>> layers;
   std::unordered_map<HWND, ULONGLONG> retryAfter;
+  // Wakes this scene when a glass below it redraws.
+  std::unordered_map<std::shared_ptr<GlassCaptureRegistry::SurfaceFeed>,
+      std::shared_ptr<lume_glass::FrameNotifications::Subscription>> feedSubscriptions;
   int left = 0, top = 0, width = 1, height = 1;
   std::vector<Source> previousSources;
   RECT previousLens{};
@@ -117,7 +126,7 @@ class GlassScene {
       }
       if (!visible) continue;
       sources.push_back({hwnd, bounds, IntersectRect(&overlap, &coverage, &lens) != FALSE,
-          false, false, nativeSurface, surface});
+          false, false, nativeSurface, surface, surface ? surface->revision.load() : 0});
       // Preserve a border for rounded corners and shadows over lower windows.
       if (!glassOwner && !surfaceOwner && !(extended & WS_EX_LAYERED)) {
         RECT interior = bounds;
@@ -150,7 +159,7 @@ class GlassScene {
       }
       RECT overlap{};
       if (IntersectRect(&overlap, &bounds, &lens))
-        sources.push_back({window, bounds, true, isHost, containsIcons, false, nullptr});
+        sources.push_back({window, bounds, true, isHost, containsIcons, false, nullptr, 0});
     };
     // A fully opaque app already covering the optical margin makes Explorer
     // irrelevant. Capturing it anyway keeps a static lens awake when wallpaper
@@ -208,8 +217,8 @@ public:
     try {
       if (!device || !context || !winrt::Windows::Graphics::Capture::GraphicsCaptureSession::IsSupported()) return false;
       namespace shaders = lume_material_bytecode;
-      winrt::check_hresult(device->CreatePixelShader(shaders::sceneBlit, sizeof(shaders::sceneBlit), nullptr, blit.GetAddressOf()));
-      winrt::check_hresult(device->CreatePixelShader(shaders::sceneClear, sizeof(shaders::sceneClear), nullptr, clear.GetAddressOf()));
+      winrt::check_hresult(graphics->PixelProgram(Graphics::SceneBlit, shaders::sceneBlit, blit.GetAddressOf()));
+      winrt::check_hresult(graphics->PixelProgram(Graphics::SceneClear, shaders::sceneClear, clear.GetAddressOf()));
       D3D11_BLEND_DESC blendDesc{};
       auto& b = blendDesc.RenderTarget[0];
       b.BlendEnable = TRUE; b.SrcBlend = b.SrcBlendAlpha = D3D11_BLEND_ONE;
@@ -223,7 +232,7 @@ public:
 
   template<class BindPipeline>
   bool Render(HWND owner, HWND surface, const RECT& lens, ID3D11Device* device, ID3D11DeviceContext* context,
-      std::unique_lock<std::mutex>& contextLock,BindPipeline&& bindPipeline) {
+      std::unique_lock<lume::material::ContextMutex>& contextLock,BindPipeline&& bindPipeline) {
     const auto visible = SourcesBelow(owner, surface, lens);
     const unsigned beforeFrames = captureFrames;
     bool changed = pendingScene || !texture || !EqualRect(&lens, &previousLens) || visible.size() != previousSources.size();
@@ -232,9 +241,18 @@ public:
         if (visible[i].window != previousSources[i].window ||
             !EqualRect(&visible[i].bounds, &previousSources[i].bounds) ||
             visible[i].surface != previousSources[i].surface ||
-            (visible[i].surface && previousSources[i].surface &&
-             visible[i].surface->revision != previousSources[i].surface->revision)) { changed = true; break; }
+            visible[i].surfaceRevision != previousSources[i].surfaceRevision) { changed = true; break; }
       }
+    }
+    for (auto it = feedSubscriptions.begin(); it != feedSubscriptions.end();) {
+      if (std::none_of(visible.begin(), visible.end(), [&](const Source& source) { return source.surface == it->first; }))
+        it = feedSubscriptions.erase(it);
+      else ++it;
+    }
+    for (const auto& source : visible) {
+      if (!source.surface || !wake) continue;
+      auto& subscription = feedSubscriptions[source.surface];
+      if (!subscription) subscription = source.surface->notifications->Subscribe(wake);
     }
     // WGC dequeue/Close/Recreate and first-session startup can enter the OS.
     // Keep these out of the shared immediate-context lock so a slow capture

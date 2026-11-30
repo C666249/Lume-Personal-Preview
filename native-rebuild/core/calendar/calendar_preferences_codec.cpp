@@ -1,13 +1,35 @@
 #include "core/calendar/calendar_preferences_codec.h"
 #include "core/settings/fixed_json_reader.h"
+#include <initializer_list>
 #include <utility>
 
 namespace lume::calendar {
 namespace {
 using settings::Reader;
-bool ReadProfile(Reader& reader, Profile& profile) {
+constexpr std::array kProfileThemes{Theme::Spacious, Theme::Split, Theme::Island, Theme::Todo,
+    Theme::Tile, Theme::Grid, Theme::Countdown, Theme::Remaining};
+// Profiles a file had before version 6, which added the square themes.
+constexpr std::size_t kProfilesBeforeSquares = 4;
+constexpr unsigned kGeometryFields = 31;
+constexpr unsigned kProfileFields = 511;
+constexpr unsigned kCommonFields = 1 | 2 | 4 | 64 | 128;
+constexpr unsigned kLegacyRequiredFields = kCommonFields | 8 | 16 | 32;
+constexpr unsigned kLegacyAppearanceFields = 8 | 16 | 32 | 512 | 1024 | 2048 | 4096;
+
+bool ReadColor(Reader& reader, Rgba& color) {
+    std::string text;
+    return reader.String(text) && ParseRgba(text,color);
+}
+bool ReadMaterial(Reader& reader, Material& out) {
+    std::string name;
+    if (!reader.String(name)) return false;
+    const auto material = ParseMaterial(name);
+    if (!material) return false;
+    out = *material;
+    return true;
+}
+bool ReadProfile(Reader& reader, Profile& profile, Appearance& appearance, unsigned& seen) {
     if (!reader.Take('{')) return false;
-    unsigned seen = 0;
     do {
         std::string key;
         if (!reader.String(key) || !reader.Take(':')) return false;
@@ -17,30 +39,27 @@ bool ReadProfile(Reader& reader, Profile& profile) {
         else if (key == "width") { flag = 4; if (!reader.Integer(profile.width)) return false; }
         else if (key == "height") { flag = 8; if (!reader.Integer(profile.height)) return false; }
         else if (key == "hasPosition") { flag = 16; if (!reader.Boolean(profile.hasPosition)) return false; }
+        else if (key == "material") { flag = 32; if (!ReadMaterial(reader,appearance.material)) return false; }
+        else if (key == "textColor") { flag = 64; if (!ReadColor(reader,appearance.textColor)) return false; }
+        else if (key == "highlightColor") { flag = 128; if (!ReadColor(reader,appearance.highlightColor)) return false; }
+        else if (key == "panelColor") { flag = 256; if (!ReadColor(reader,appearance.panelColor)) return false; }
         else return false;
         if (seen & flag) return false;
         seen |= flag;
     } while (reader.Take(','));
-    return reader.Take('}') && seen == 31 && ValidProfile(profile);
+    return reader.Take('}') && (seen == kGeometryFields || seen == kProfileFields) && ValidProfile(profile);
 }
-bool ReadProfiles(Reader& reader, Preferences& value) {
+bool ReadProfiles(Reader& reader, Preferences& value, std::array<unsigned,kThemeCount>& fields) {
     if (!reader.Take('{')) return false;
-    unsigned seen = 0;
     do {
         std::string key;
         if (!reader.String(key) || !reader.Take(':')) return false;
         const auto theme = ParseTheme(key);
         if (!theme) return false;
-        const std::size_t index = *theme == Theme::Spacious ? 0 : 1;
-        const unsigned flag = 1u << index;
-        if ((seen & flag) || !ReadProfile(reader,value.profiles[index])) return false;
-        seen |= flag;
+        const auto index = static_cast<std::size_t>(ThemeProfileIndex(*theme));
+        if (fields[index] || !ReadProfile(reader,value.profiles[index],value.appearances[index],fields[index])) return false;
     } while (reader.Take(','));
-    return reader.Take('}') && seen == 3;
-}
-bool ReadColor(Reader& reader, Rgba& color) {
-    std::string text;
-    return reader.String(text) && ParseRgba(text,color);
+    return reader.Take('}');
 }
 }  // namespace
 
@@ -48,6 +67,10 @@ bool CalendarPreferencesCodec::Decode(const std::string& text, Preferences& out)
     if (text.size() > 8192) return false;
     Reader reader(text);
     Preferences parsed;
+    Appearance legacyShared;
+    Appearance legacyIsland = parsed.appearances[ThemeProfileIndex(Theme::Island)];
+    std::array<unsigned,kThemeCount> profileFields{};
+    int schemaVersion = 0;
     unsigned seen = 0;
     if (!reader.Take('{')) return false;
     do {
@@ -56,8 +79,7 @@ bool CalendarPreferencesCodec::Decode(const std::string& text, Preferences& out)
         unsigned flag = 0;
         if (key == "version") {
             flag = 1;
-            int version = 0;
-            if (!reader.Integer(version) || version != 1) return false;
+            if (!reader.Integer(schemaVersion) || schemaVersion < 1 || schemaVersion > 6) return false;
         } else if (key == "enabled") {
             flag = 2;
             if (!reader.Boolean(parsed.enabled)) return false;
@@ -70,26 +92,31 @@ bool CalendarPreferencesCodec::Decode(const std::string& text, Preferences& out)
             parsed.theme = *theme;
         } else if (key == "material") {
             flag = 8;
-            std::string name;
-            if (!reader.String(name)) return false;
-            const auto material = ParseMaterial(name);
-            if (!material) return false;
-            parsed.material = *material;
+            if (!ReadMaterial(reader,legacyShared.material)) return false;
         } else if (key == "textColor") {
             flag = 16;
-            if (!ReadColor(reader,parsed.textColor)) return false;
+            if (!ReadColor(reader,legacyShared.textColor)) return false;
         } else if (key == "highlightColor") {
             flag = 32;
-            if (!ReadColor(reader,parsed.highlightColor)) return false;
+            if (!ReadColor(reader,legacyShared.highlightColor)) return false;
         } else if (key == "locked") {
             flag = 64;
             if (!reader.Boolean(parsed.locked)) return false;
         } else if (key == "profiles") {
             flag = 128;
-            if (!ReadProfiles(reader,parsed)) return false;
+            if (!ReadProfiles(reader,parsed,profileFields)) return false;
         } else if (key == "panelColor") {
             flag = 512;  // Optional, like boardView.
-            if (!ReadColor(reader,parsed.panelColor)) return false;
+            if (!ReadColor(reader,legacyShared.panelColor)) return false;
+        } else if (key == "islandTextColor") {
+            flag = 1024;
+            if (!ReadColor(reader,legacyIsland.textColor)) return false;
+        } else if (key == "islandHighlightColor") {
+            flag = 2048;
+            if (!ReadColor(reader,legacyIsland.highlightColor)) return false;
+        } else if (key == "islandPanelColor") {
+            flag = 4096;
+            if (!ReadColor(reader,legacyIsland.panelColor)) return false;
         } else if (key == "boardView") {
             // Optional: files written before the todo theme's views lack it.
             flag = 256;
@@ -102,27 +129,81 @@ bool CalendarPreferencesCodec::Decode(const std::string& text, Preferences& out)
         if (seen & flag) return false;
         seen |= flag;
     } while (reader.Take(','));
-    if (!reader.Take('}') || !reader.End() || (seen & 255) != 255 || !ValidPreferences(parsed)) return false;
+    if (!reader.Take('}') || !reader.End() || (seen & kCommonFields) != kCommonFields) return false;
+    if (schemaVersion >= 3) {
+        if (seen & kLegacyAppearanceFields) return false;
+        // A file from before the square themes has no profile for them and
+        // they take their defaults.
+        for (std::size_t i = 0; i < profileFields.size(); ++i) {
+            const bool optional = schemaVersion < 6 && i >= kProfilesBeforeSquares;
+            if (profileFields[i] != kProfileFields && !(optional && profileFields[i] == 0)) return false;
+        }
+    } else {
+        if ((seen & kLegacyRequiredFields) != kLegacyRequiredFields) return false;
+        for (std::size_t i = 0; i < profileFields.size(); ++i)
+            if (profileFields[i] && (i >= kProfilesBeforeSquares || profileFields[i] != kGeometryFields)) return false;
+        const auto split = ThemeProfileIndex(Theme::Split);
+        const auto todo = ThemeProfileIndex(Theme::Todo);
+        const auto island = ThemeProfileIndex(Theme::Island);
+        if (!profileFields[ThemeProfileIndex(Theme::Spacious)] ||
+            static_cast<bool>(profileFields[split]) == static_cast<bool>(profileFields[todo])) return false;
+        // Split and Todo used one geometry profile. Either name was accepted.
+        const Profile sharedProfile = parsed.profiles[profileFields[split] ? split : todo];
+        parsed.profiles[split] = sharedProfile;
+        parsed.profiles[todo] = sharedProfile;
+        legacyIsland.material = legacyShared.material;
+        for (std::size_t i = 0; i < kProfilesBeforeSquares; ++i) parsed.appearances[i] = legacyShared;
+        parsed.appearances[island] = legacyIsland;
+    }
+    if (schemaVersion == 1) {
+        for (auto& profile : parsed.profiles) {
+            if (profile.hasPosition && profile.width == 320 && profile.height == 320)
+                profile.height = kBoardMinimumHeight;  // 240, the minimum of that time.
+        }
+    }
+    if (schemaVersion < 4) {
+        // Before version 4 these two themes started at 820x500. A calendar
+        // still at that size was never resized, so it takes the new one.
+        for (const auto theme : {Theme::Spacious, Theme::Split}) {
+            auto& profile = parsed.profiles[static_cast<std::size_t>(ThemeProfileIndex(theme))];
+            if (profile.width == 820 && profile.height == 500) {
+                profile.width = kCompactWidth;
+                profile.height = kCompactHeight;
+            }
+        }
+    }
+    if (schemaVersion < 5) {
+        // Version 4 started every theme but the todo board at 480x260. One
+        // still at that size was never resized, so it takes the shared strip.
+        for (const auto theme : {Theme::Spacious, Theme::Split, Theme::Island}) {
+            auto& profile = parsed.profiles[static_cast<std::size_t>(ThemeProfileIndex(theme))];
+            if (profile.width == 480 && profile.height == 260) {
+                profile.width = kCompactWidth;
+                profile.height = kCompactHeight;
+            }
+        }
+    }
+    if (!ValidPreferences(parsed)) return false;
     out = std::move(parsed);
     return true;
 }
 bool CalendarPreferencesCodec::Encode(const Preferences& value, std::string& out) const {
     if (!ValidPreferences(value)) return false;
-    std::string text = "{\"version\":1,\"enabled\":";
+    std::string text = "{\"version\":6,\"enabled\":";
     text += value.enabled ? "true" : "false";
-    text += ",\"theme\":\"" + std::string(ThemeName(value.theme)) + "\",\"material\":\"" +
-        std::string(MaterialName(value.material)) + "\",\"textColor\":\"" + FormatRgba(value.textColor) +
-        "\",\"highlightColor\":\"" + FormatRgba(value.highlightColor) + "\",\"locked\":";
+    text += ",\"theme\":\"" + std::string(ThemeName(value.theme)) + "\",\"locked\":";
     text += value.locked ? "true" : "false";
     text += ",\"boardView\":\"" + std::string(BoardViewName(value.boardView)) + "\"";
-    text += ",\"panelColor\":\"" + FormatRgba(value.panelColor) + "\"";
     text += ",\"profiles\":{";
     for (std::size_t i = 0; i < value.profiles.size(); ++i) {
         if (i) text += ',';
         const auto& p = value.profiles[i];
-        text += "\"" + std::string(ThemeName(i == 0 ? Theme::Spacious : Theme::Split)) + "\":{\"x\":" +
+        const auto& a = value.appearances[i];
+        text += "\"" + std::string(ThemeName(kProfileThemes[i])) + "\":{\"x\":" +
             std::to_string(p.x) + ",\"y\":" + std::to_string(p.y) + ",\"width\":" + std::to_string(p.width) +
-            ",\"height\":" + std::to_string(p.height) + ",\"hasPosition\":" + (p.hasPosition ? "true}" : "false}");
+            ",\"height\":" + std::to_string(p.height) + ",\"hasPosition\":" + (p.hasPosition ? "true" : "false") +
+            ",\"material\":\"" + std::string(MaterialName(a.material)) + "\",\"textColor\":\"" + FormatRgba(a.textColor) +
+            "\",\"highlightColor\":\"" + FormatRgba(a.highlightColor) + "\",\"panelColor\":\"" + FormatRgba(a.panelColor) + "\"}";
     }
     text += "}}";
     out = std::move(text);

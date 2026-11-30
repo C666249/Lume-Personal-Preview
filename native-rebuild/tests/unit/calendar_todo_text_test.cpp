@@ -67,7 +67,7 @@ int main(){
         -32000,-32000,900,200,nullptr,nullptr,wc.hInstance,nullptr);
     if(!owner)return 2;
     for(const unsigned dpi:{96u,120u,144u,192u}){
-        lume::calendar::Preferences prefs;prefs.textColor.rgb=0xffffff;
+        lume::calendar::Preferences prefs;prefs.ActiveAppearance().textColor.rgb=0xffffff;
         todo_ui::Surface surface(dpi,prefs);
         // Neutral test matte: isolate glyph coverage from intended glass colors.
         DeleteObject(surface.background);surface.background=CreateSolidBrush(RGB(0,0,0));

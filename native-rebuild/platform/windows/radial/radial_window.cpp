@@ -92,7 +92,7 @@ struct RadialWindow::Impl {
         if(!canvas->Finish(bitmap))return false;
         if(!surface.Present(window,bitmap))return false;
         LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=frosted;p.opticalProfile=1;p.lightForeground=1;
-        p.cornerRadius=160;p.innerRadius=76;
+        p.cornerRadius=160;p.innerRadius=76;p.studioScope=lume::platform::windows::glass_scope::Radial;
         BOOL animate=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animate,0);p.reducedMotion=!animate;
         if(material.State()==WidgetMaterialState::Detached)material.Attach(p);else material.Update(p);
         return true;

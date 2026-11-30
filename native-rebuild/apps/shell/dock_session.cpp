@@ -438,7 +438,6 @@ struct DockSession::Impl {
         value.reflectionRatio = dock::DefaultReflectionRatio;
         value.reflectionTransparency = dock::DefaultReflectionTransparency;
         value.showRunning = true;
-        value.runningPreview = false;
         value.animation = false;
         value.animateRestore = value.animateLaunch = value.animateClose = true;
         value.animationDuration = dock::DefaultAnimationDurationMs;
@@ -677,13 +676,17 @@ struct DockSession::Impl {
         }
         return true;
     }
-    void DestroyHelper() {
+    void DestroyHelper(bool keepIcons = false) {
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
         summonHotkeyRegistered = false;
         EndSummon();
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
-        icons.Stop();
+        // Turning the Dock off must release workers, hooks and windows, but
+        // completed icons remain useful for its next first paint. A full
+        // shutdown still clears the cache.
+        if (keepIcons) icons.Suspend();
+        else icons.Stop();
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -753,7 +756,7 @@ struct DockSession::Impl {
             launchpad.Stop();
             collectionPopup.Stop();
             StopDocks();
-            DestroyHelper();
+            DestroyHelper(true);
             items.clear();
             return animation.Stop();
         }

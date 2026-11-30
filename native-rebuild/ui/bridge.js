@@ -1,4 +1,6 @@
 import {islandStyleWidgets} from './island-styles.js';
+import {validIslandToolsCommand,validIslandToolsState} from './island-tools-protocol.js';
+import {validGlassSettingsCommand,validGlassSettingsState} from './glass-settings-protocol.js';
 import {validTodoBoardCommand,validTodoBoardState} from "./todo-board.js";
 import {
   validAccountCommand, validAccountState,
@@ -19,9 +21,12 @@ import {validDockState,validDockSummonShortcut} from './dock.js';
 import {validIslandState,validIslandPreview} from './dynamic-island.js';
 import {validIslandNotificationCommand,validIslandNotificationState} from './island-notifications-protocol.js';
 import {validExpandedLayout} from './expanded-widgets.js';
-const styles = ["welfare", "mond", "insideDream"];
-const themes = ["spacious", "split", "todo"];
+// "sevenSegment" and "pixel" are retired: the host shows "simple" for them.
+const styles = ["welfare", "mond", "insideDream", "simple", "largeDate", "analogClassic", "digitalCard", "analogMinimal", "analogSquare", "cityCard"];
+const themes = ["spacious", "split", "todo", "island", "tile", "grid", "countdown", "remaining"];
 const materials = ["liquid-glass", "frosted-glass"];
+// The time widget can also sit bare on the desktop.
+const clockMaterials = ["none", ...materials];
 // The calendar also has an opaque "solid" panel.
 const calendarMaterials = [...materials, "solid"];
 const cities = ["auto","beijing","shanghai","guangzhou","shenzhen","hangzhou","chengdu","wuhan","nanjing"];
@@ -32,6 +37,13 @@ const taskbarErrors = ["","load","save","busy","unsupported","missing-payload","
 const minimizeErrors = ["","save","rollback","invalid-settings","missing-host","already-running","ipc",
   "host-start","hook-install","stop-timeout","host-exited","unsupported-architecture","runtime"];
 const integerIn = (value,min,max) => Number.isSafeInteger(value) && value>=min && value<=max;
+const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
+// Which widget of its kind a state describes, and how many are on the desktop.
+// "1".."count": a widget's style as the page's select sends it.
+const styleIn = (value,count) => typeof value==="string" && /^[1-9]d?$/.test(value) && Number(value)<=count;
+const pomodoroStyleCount = 2, countdownStyleCount = 3;
+const countdownPresets = ["custom","newYear","springFestival","labourDay","dragonBoat","midAutumn","nationalDay","christmas"];
+const validInstances = m => integerIn(m.instances,1,16) && integerIn(m.instance,1,m.instances);
 const exactKeys = (value, required, optional = []) => value && typeof value === "object" && !Array.isArray(value) &&
   required.every(key => Object.hasOwn(value,key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 const wallpaperId = value => {
@@ -135,8 +147,11 @@ function validWidgetState(m,minHeight,minWidth=320,errors=["","runtime","save","
     (!m.saved || (m.result==="applied" && m.error==="" && m.loadStatus==="loaded"));
 }
 function validCalendarMessage(m) {
-  if (!exactKeys(m,["version","type","calendar","saved","error","materialStatus"],["loadStatus","result"])) return false;
-  if (!exactKeys(m.calendar,["enabled","theme","material","textColor","highlightColor","locked","running"])) return false;
+  if (!exactKeys(m,["version","type","calendar","saved","error","materialStatus"],["loadStatus","result","instance","instances"])) return false;
+  // Several calendars: which one this is and how many are on the desktop.
+  if ((m.instance !== undefined || m.instances !== undefined) && !validInstances(m)) return false;
+  if (!exactKeys(m.calendar,["enabled","theme","material","textColor","highlightColor","locked","running"],["panelColor"])) return false;
+  if (Object.hasOwn(m.calendar,"panelColor") && !color(m.calendar.panelColor)) return false;
   if (!["enabled","locked","running"].every(key=>typeof m.calendar[key] === "boolean")) return false;
   if (!themes.includes(m.calendar.theme) || !calendarMaterials.includes(m.calendar.material) || !color(m.calendar.textColor) || !color(m.calendar.highlightColor)) return false;
   if (typeof m.saved !== "boolean" || !["","invalid","runtime","save","rollback","load"].includes(m.error) || !["transparent-fallback","native-ready","native-starting","inactive"].includes(m.materialStatus)) return false;
@@ -336,6 +351,8 @@ function validResourceSnapshot(m) {
     Array.isArray(m.processes) && m.processes.length <= 4096 && m.processes.every(validResourceProcess);
 }
 export function validHostMessage(m) {
+  if(m?.type==='island-tools-state')return validIslandToolsState(m);
+  if(m?.type==='glass-settings-state')return validGlassSettingsState(m);
   if(m?.type==='island-notifications-state')return validIslandNotificationState(m);
   if (!m || m.version !== 1) return false;
   if (m.type === "todo-board-state") return validTodoBoardState(m);
@@ -386,7 +403,7 @@ export function validHostMessage(m) {
     : m.page==='radial'?exactKeys(m,['version','type','page'],['section'])&&
       (!Object.hasOwn(m,'section')||m.section==='shortcut')
     : m.page==="music"&&m.section==="desktop"?exactKeys(m,["version","type","page","section"])
-    : exactKeys(m,["version","type","page"]) && ["clock","calendar","performance","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","minimize","music","dock"].includes(m.page);
+    : exactKeys(m,["version","type","page"]) && ["clock","calendar","performance","pomodoro","countdown","moments","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","minimize","music","dock"].includes(m.page);
   if(m.type==='taskbar-state') {
     return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior',
       'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision'],
@@ -436,8 +453,13 @@ export function validHostMessage(m) {
   }
   if (m.type === "organizer-state") {
     const required=[...widgetKeys,"title","count","mode","layout","collections"];
-    if(!exactKeys(m,Object.hasOwn(m,"iconScale")?[...required,"iconScale"]:required) ||
-      (Object.hasOwn(m,"iconScale")&&!integerIn(m.iconScale,50,120)))return false;
+    const optional=["iconScale","iconSpacing","showNames","instance","instances","collectNew"];
+    if(!exactKeys(m,required,Object.keys(m).filter(key=>optional.includes(key))) ||
+      ((m.instance !== undefined || m.instances !== undefined) && !validInstances(m)) ||
+      (Object.hasOwn(m,"collectNew")&&typeof m.collectNew!=="boolean") ||
+      (Object.hasOwn(m,"iconScale")&&!integerIn(m.iconScale,50,120)) ||
+      (Object.hasOwn(m,"iconSpacing")&&!integerIn(m.iconSpacing,0,24)) ||
+      (Object.hasOwn(m,"showNames")&&typeof m.showNames!=="boolean"))return false;
     const title=value=>typeof value==="string"&&value.length>0&&[...value].length<=80;
     const collapsed=m.mode==="collapsed";
     if(!validWidgetState(m,collapsed?44:216,120,["","runtime","save","rollback","editor","open","invalid","target","recycle","limit"],1200,720) ||
@@ -456,9 +478,11 @@ export function validHostMessage(m) {
     return !!main && main.title===m.title && main.enabled===m.enabled && main.count===m.count;
   }
   if (m.type === "weather-state") {
-    const required=[...widgetKeys,"city","loading","weatherError","cacheWriteFailed","hasWeather","systemLocation"];
+    const required=[...widgetKeys,"city","loading","weatherError","cacheWriteFailed","hasWeather","systemLocation","instance","instances"];
+    if(!validInstances(m))return false;
     const data=["source","fetchedAt","sourceUpdatedAt","validAt","remainingDay"];
-    if(!exactKeys(m,required,m.hasWeather?data:[]))return false;
+    if(!exactKeys(m,required,["style",...(m.hasWeather?data:[])]))return false;
+    if(m.style!==undefined&&!["1","2","3","4"].includes(m.style))return false;
     return validWidgetState(m,152) && cities.includes(m.city) &&
       ["loading","cacheWriteFailed","hasWeather"].every(key=>typeof m[key]==="boolean") &&
       ["","location","unavailable","retry-delayed","cancelled"].includes(m.weatherError) &&
@@ -467,14 +491,40 @@ export function validHostMessage(m) {
         ["qweather","met-norway"].includes(m.source) && typeof m.remainingDay==="boolean" &&
         ["fetchedAt","sourceUpdatedAt","validAt"].every(key=>Number.isSafeInteger(m[key])&&m[key]>=0)));
   }
+  if (m.type === "pomodoro-state") {
+    // A strip or a square; the timer's own settings and what it is doing now.
+    return exactKeys(m,[...widgetKeys,"style","color","focus","shortBreak","longBreak","rounds","autoStart","sound","phase","timing","round","completed","remaining","instance","instances"]) &&
+      validInstances(m) && validWidgetState(m,152,152) && styleIn(m.style,pomodoroStyleCount) && hexColor(m.color) &&
+      integerIn(m.focus,1,120) && integerIn(m.shortBreak,1,60) && integerIn(m.longBreak,1,60) && integerIn(m.rounds,2,8) &&
+      typeof m.autoStart==="boolean" && typeof m.sound==="boolean" && typeof m.timing==="boolean" &&
+      ["focus","shortBreak","longBreak"].includes(m.phase) && integerIn(m.round,1,8) && integerIn(m.completed,0,10000) && integerIn(m.remaining,0,7200);
+  }
+  if (m.type === "moments-state") {
+    // The files are named, never given by path: the page only lists them.
+    return exactKeys(m,[...widgetKeys,"style","interval","shuffle","items","instance","instances"]) &&
+      validInstances(m) && validWidgetState(m,152,152) && ["1","2"].includes(m.style) && integerIn(m.interval,3,600) &&
+      typeof m.shuffle==="boolean" && Array.isArray(m.items) && m.items.length<=60 &&
+      m.items.every(item=>exactKeys(item,["name","video"]) && typeof item.name==="string" && item.name.length<=260 && typeof item.video==="boolean");
+  }
+  if (m.type === "countdown-state") {
+    return exactKeys(m,[...widgetKeys,"style","color","accent","preset","title","date","yearly","mode","days","set","instance","instances"]) &&
+      validInstances(m) && validWidgetState(m,152,152) && styleIn(m.style,countdownStyleCount) && hexColor(m.color) && hexColor(m.accent) &&
+      countdownPresets.includes(m.preset) && typeof m.title==="string" && m.title.length<=200 && integerIn(m.date,0,2932896) &&
+      typeof m.yearly==="boolean" && ["down","up"].includes(m.mode) && Number.isSafeInteger(m.days) && typeof m.set==="boolean";
+  }
   if (["performance-state","almanac-state","todayTodo-state"].includes(m.type)) {
-    return exactKeys(m,widgetKeys) && validWidgetState(m,m.type!=="performance-state"?152:204,m.type==="todayTodo-state"?220:320);
+    // The performance widget also reports its style and gauge colour, the
+    // to-do list its panel colour: both are set from their settings pages.
+    const extra=m.type==="performance-state"?["style","color","instance","instances"]:m.type==="todayTodo-state"?["color"]:["instance","instances"];
+    if(extra.includes("instances")&&!validInstances(m))return false;
+    return exactKeys(m,[...widgetKeys,...extra]) && validWidgetState(m,152,m.type==="todayTodo-state"?220:m.type==="performance-state"?152:320) &&
+      (!extra.includes("style") || ["1","2","3"].includes(m.style)) && (!extra.includes("color") || hexColor(m.color));
   }
   if (m.type === "spectrum-state") {
     // A bare widget over the wallpaper: no material, wide and short bounds.
     const window={...m,material:"liquid-glass"};
     const bar=value=>exactKeys(value,["barWidth","barGap"]) && integerIn(value.barWidth,2,24) && integerIn(value.barGap,0,12);
-    return exactKeys(m,[...widgetKeys,"style","scale","pulse","blocks","waves"]) && m.material==="none" &&
+    return exactKeys(m,[...widgetKeys,"style","scale","pulse","blocks","waves","color","instance","instances"]) && validInstances(m) && hexColor(m.color) && m.material==="none" &&
       ["pulse","blocks","waves"].includes(m.style) && integerIn(m.scale,50,300) && bar(m.pulse) && bar(m.blocks) && bar(m.waves) &&
       validWidgetState(window,60,200,undefined,2640,600);
   }
@@ -486,6 +536,9 @@ export function validHostMessage(m) {
   for (const key of ["x", "y"]) if (m.clock?.[key] !== undefined && (!Number.isInteger(m.clock[key]) || m.clock[key] < -32768 || m.clock[key] > 32767)) return false;
   for (const [key, max] of [["alpha",255],["color",0xffffff]]) if (m.clock?.[key] !== undefined && (!Number.isInteger(m.clock[key]) || m.clock[key] < 0 || m.clock[key] > max)) return false;
   for (const key of ["locked", "customColor"]) if (m.clock?.[key] !== undefined && typeof m.clock[key] !== "boolean") return false;
+  if (m.clock?.material !== undefined && !clockMaterials.includes(m.clock.material)) return false;
+  // Several time widgets: which one this is and how many are on the desktop.
+  if (m.type === "settings" && (m.instance !== undefined || m.instances !== undefined) && !validInstances(m)) return false;
   return (
     m.type === "settings" &&
     typeof m.clock?.enabled === "boolean" &&
@@ -516,6 +569,13 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     },
     islandNotifications(action,fields={}) {
       return postScoped('island-notifications',action,fields,validIslandNotificationCommand);
+    },
+    islandTools(action,fields={}) {
+      return postScoped('island-tools',action,fields,validIslandToolsCommand);
+    },
+    // Every component's own liquid glass settings.
+    glassSettings(action,fields={}) {
+      return postScoped('glass-settings',action,fields,validGlassSettingsCommand);
     },
     diagnostics(action) {
       if (!["snapshot", "clear"].includes(action) || typeof webview?.postMessage !== "function") return false;
@@ -612,7 +672,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
       const [kind, action, value] = parts;
       const allowed =
         (kind === 'dynamicIsland' && ((parts.length===2 && ['reset','resetAppearance','expand','collapse','focus','stopFocus'].includes(action)) ||
-          (parts.length===3 && ((['enabled','locked','hideFullscreen','topmost','hover','autoHide'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','locked','hideFullscreen','topmost','hover','autoHide','autoPopupEnabled'].includes(action) && typeof value==='boolean') ||
             (action==='size' && ['small','standard','large'].includes(value)) ||
             (action==='shape' && ['standard','capsule'].includes(value)) ||
             (action==='preview' && ['compact','expanded','stop'].includes(value)) ||
@@ -660,8 +720,25 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
           (parts.length===3 && ((['enabled','autoHide','restoreOnInput'].includes(action)&&typeof value==='boolean') ||
            (action==='delay'&&Number.isInteger(value)&&value>=3&&value<=60))))) ||
         (kind === "clock" && action === "reset" && parts.length === 2) ||
-        (["performance","almanac","todayTodo","weather","organizer"].includes(kind) && action === "reset" && parts.length === 2) ||
+        (["performance","almanac","todayTodo","weather","organizer","pomodoro","countdown","moments"].includes(kind) && action === "reset" && parts.length === 2) ||
+        (kind === "moments" && ((parts.length === 2 && ["add","clear"].includes(action)) || (parts.length === 3 &&
+          ((action === "style" && ["1","2"].includes(value)) || (action === "interval" && integerIn(value,3,600)) ||
+           (action === "remove" && integerIn(value,1,60)) || (["enabled","shuffle"].includes(action) && typeof value === "boolean") ||
+           (action === "material" && materials.includes(value)))))) ||
+        (kind === "pomodoro" && ((parts.length === 2 && ["toggle","skip","restart","color"].includes(action)) || (parts.length === 3 &&
+          ((action === "style" && styleIn(value,pomodoroStyleCount)) || (action === "focus" && integerIn(value,1,120)) ||
+           (["shortBreak","longBreak"].includes(action) && integerIn(value,1,60)) || (action === "rounds" && integerIn(value,2,8)) ||
+           (["enabled","autoStart","sound"].includes(action) && typeof value === "boolean") || (action === "material" && materials.includes(value)))))) ||
+        (kind === "countdown" && ((parts.length === 2 && ["edit","color","accent"].includes(action)) || (parts.length === 3 &&
+          ((action === "style" && styleIn(value,countdownStyleCount)) || (action === "preset" && countdownPresets.includes(value)) ||
+           (action === "mode" && ["down","up"].includes(value)) || (action === "date" && integerIn(value,0,2932896)) ||
+           (["enabled","yearly"].includes(action) && typeof value === "boolean") || (action === "material" && materials.includes(value)))))) ||
         (kind === "performance" && action === "resource-snapshot" && parts.length === 2) ||
+        (kind === "performance" && action === "style" && parts.length === 3 && ["1","2","3"].includes(value)) ||
+        (["weather","performance","almanac","calendar","clock","spectrum","organizer","pomodoro","countdown","moments"].includes(kind) && action === "instance" && parts.length === 3 && integerIn(value,1,16)) ||
+        (["performance","spectrum","todayTodo","clock"].includes(kind) && action === "color" && parts.length === 2) ||
+        (kind === "clock" && parts.length === 2 && ["position","center","centerHorizontal"].includes(action)) ||
+        (kind === "clock" && action === "scale" && parts.length === 3 && integerIn(value,50,300)) ||
         (kind === "spectrum" && ((parts.length===2 && action==="reset") ||
           (parts.length===3 && ((action==="enabled" && typeof value==="boolean") ||
             (action==="style" && ["pulse","blocks","waves"].includes(value)) || (action==="size" && integerIn(value,50,300)))) ||
@@ -670,11 +747,14 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
         (kind === "weather" && action === "refresh" && parts.length === 2) ||
         (kind === "weather" && action === "location-settings" && parts.length === 2) ||
         (kind === "weather" && action === "city" && parts.length === 3 && cities.includes(value)) ||
+        (kind === "weather" && action === "style" && parts.length === 3 && ["1","2","3","4"].includes(value)) ||
         (kind === "organizer" && action === "iconScale" && parts.length === 3 && integerIn(value,50,120)) ||
+        (kind === "organizer" && action === "iconSpacing" && parts.length === 3 && integerIn(value,0,24)) ||
         (["performance","almanac","todayTodo","weather","organizer"].includes(kind) && parts.length === 3 &&
           ((action === "enabled" && typeof value === "boolean") ||
+           (kind === "organizer" && ["showNames","collectNew"].includes(action) && typeof value === "boolean") ||
            (action === "material" && (materials.includes(value)||(kind==="todayTodo"&&value==="solid"))))) ||
-        (kind === "calendar" && parts.length === 2 && ["textColor","highlightColor","reset"].includes(action)) ||
+        (kind === "calendar" && parts.length === 2 && ["panelColor","textColor","highlightColor","reset"].includes(action)) ||
         (kind === "calendar" && parts.length === 3 &&
           ((action === "enabled" && typeof value === "boolean") ||
            (action === "theme" && themes.includes(value)) || (action === "material" && calendarMaterials.includes(value)))) ||
@@ -684,7 +764,8 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
         (kind === "clock" &&
           parts.length === 3 &&
           ((action === "enabled" && typeof value === "boolean") ||
-            (action === "style" && styles.includes(value))));
+            (action === "style" && styles.includes(value)) ||
+            (action === "material" && clockMaterials.includes(value))));
       if (!allowed || typeof webview?.postMessage !== "function") return false;
       try {
         webview.postMessage(["v1", ...parts].join("|"));

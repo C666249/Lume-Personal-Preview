@@ -21,6 +21,26 @@ int main(){
         OrganizerIconPixelsForDpi(192)==88&&OrganizerIconPixelsForDpi(288)==132&&
         OrganizerIconPixelsForDpi(UINT_MAX)==256,"DPI request follows physical 44 DIP size with a bounded allocation");
     {
+        std::atomic_uint loads{0},notices{0};
+        const auto pixels=std::make_shared<const WidgetBitmap>(WidgetBitmap{1,1,{0xff4477aa}});
+        OrganizerIconCache toggled([&](const std::wstring&,const std::atomic_bool&,unsigned){++loads;return pixels;});
+        Check(toggled.SetPaths({L"C:\\warm.exe"},[&]{++notices;}),"load icon before feature disable");
+        Check(Until([&]{return toggled.Find(L"C:\\warm.exe")==pixels&&OrganizerIconCache::ActiveWorkers()==0;}),
+              "feature icon completes");
+        toggled.Suspend();
+        const auto completedNotices=notices.load();
+        Check(toggled.CachedPaths()==1&&toggled.Find(L"C:\\warm.exe")==pixels&&OrganizerIconCache::ActiveWorkers()==0,
+              "disable stops extraction but retains completed first-frame pixels");
+        for(unsigned i=0;i<4;++i){
+            Check(toggled.SetPaths({L"C:\\warm.exe"},[&]{++notices;}),"reenable with the same icon");
+            Check(toggled.Find(L"C:\\warm.exe")==pixels,"reenable has its icon synchronously");
+            toggled.Suspend();
+        }
+        Check(loads==1&&notices==completedNotices&&OrganizerIconCache::ActiveWorkers()==0,
+              "repeated enable performs no redundant Shell extraction or stale callback");
+        toggled.Stop();Check(toggled.CachedPaths()==0,"full shutdown releases retained disabled-feature pixels");
+    }
+    {
         std::atomic_uint loads{0};
         const auto pixels=std::make_shared<const WidgetBitmap>(WidgetBitmap{1,1,{0xff4477aa}});
         OrganizerIconCache tabs([&](const std::wstring&,const std::atomic_bool&,unsigned){++loads;return pixels;},true);

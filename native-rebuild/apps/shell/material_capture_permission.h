@@ -12,6 +12,9 @@ inline bool IsGlassMaterialSelection(ui::PageCommand command) noexcept {
     switch (command) {
     case C::CalendarLiquidGlass: case C::CalendarFrostedGlass:
     case C::PerformanceLiquidGlass: case C::PerformanceFrostedGlass:
+    case C::PomodoroLiquidGlass: case C::PomodoroFrostedGlass:
+    case C::CountdownLiquidGlass: case C::CountdownFrostedGlass:
+    case C::MomentsLiquidGlass: case C::MomentsFrostedGlass:
     case C::AlmanacLiquidGlass: case C::AlmanacFrostedGlass:
     case C::WeatherLiquidGlass: case C::WeatherFrostedGlass:
     case C::OrganizerLiquidGlass: case C::OrganizerFrostedGlass:

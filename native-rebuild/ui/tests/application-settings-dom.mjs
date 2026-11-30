@@ -14,7 +14,7 @@ const controller=mountApplicationSettings(host,{bridge,onBack:()=>backs++,onLang
   languages.push(language);titlebar.setLanguage(language);
 }});
 const find=selector=>{const e=host.querySelector(selector);assert.ok(e,selector);return e;};
-const snapshot=(revision,fields={})=>({version:1,type:'app-settings-state',revision,language:'zh-CN',
+const snapshot=(revision,fields={})=>({version:1,type:'app-settings-state',revision,language:'zh-CN',uiTheme:'dark-violet',
   balancedMode:true,autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0},...fields});
 const change=(selector,value)=>{
   const e=find(selector);
@@ -25,9 +25,9 @@ const change=(selector,value)=>{
 try {
   controller.show();
   assert.deepEqual([...host.querySelectorAll('button[data-settings-section] svg')].map(e=>e.dataset.icon),
-    ['sliders','user-gear','rocket','message-exclamation','circle-info'],'设置保留问题反馈入口并隐藏诊断与维护');
+    ['sliders','user-gear','message-exclamation','circle-info'],'开机启动并入通用页，保留问题反馈入口');
   assert.deepEqual([...host.querySelectorAll('button[data-settings-section]')].map(e=>e.dataset.settingsSection),
-    ['general','user','autostart','support','about'],'设置导航只包含正式开放的五个页面');
+    ['general','user','support','about'],'开机启动不再占用独立导航项');
   assert.equal(host.firstElementChild.dataset.settingsSection,'general');
   assert.equal(find('[data-setting="balancedMode"]').checked,true);
   assert.equal(find('[data-setting="balancedMode"]').disabled,true,'初次确认前不允许保存');
@@ -54,23 +54,33 @@ try {
   change('[data-setting="balancedMode"]',false);
   controller.handleMessage(snapshot(8,{balancedMode:false}));
   assert.equal(balanced.checked,false);
-  controller.show('autostart');
+  assert.equal(find('[data-setting="language"]').closest('.application-settings__field').nextElementSibling
+    .querySelector('[data-setting="autostart"]')!==null,true,'开机启动紧接语言设置');
+  assert.equal(host.querySelector('[data-setting="uiTheme"], [data-settings-text="uiTheme"]'),null);
+  assert.equal(controller.handleMessage(snapshot(9,{uiTheme:'light-blue',balancedMode:false})),true);
+  assert.equal(balanced.checked,false,'已保存云白的用户继续读取其他通用设置');
+  assert.equal(host.querySelector('[data-support-note]'),null,'problem feedback keeps actions but removes the optional note field');
   const autostart=change('[data-setting="autostart"]',true);
   assert.deepEqual(commands.at(-1),['autostart',{value:true}]);
-  controller.handleMessage(snapshot(9,{error:'startup-write',autostart:false,balancedMode:false}));
+  controller.handleMessage(snapshot(10,{error:'startup-write',autostart:false,balancedMode:false}));
   assert.equal(autostart.checked,false);
   controller.show('general');
   change('[data-setting="language"]','en');
   assert.deepEqual(commands.at(-1),['language',{value:'en'}]);
   assert.equal(find('[data-settings-heading]').textContent,'General');
   assert.equal(document.querySelector('[data-titlebar-settings]').title,'Settings');
-  controller.handleMessage(snapshot(10,{language:'zh-CN',balancedMode:false,error:'preferences-save'}));
+  controller.handleMessage(snapshot(11,{language:'zh-CN',balancedMode:false,error:'preferences-save'}));
   assert.equal(find('[data-settings-heading]').textContent,'通用');
   assert.equal(document.querySelector('[data-titlebar-settings]').title,'设置');
   change('[data-setting="language"]','en');
-  controller.handleMessage(snapshot(11,{language:'en',balancedMode:false}));
+  controller.handleMessage(snapshot(12,{language:'en',balancedMode:false}));
   assert.equal(find('[data-settings-heading]').textContent,'General');
   assert.deepEqual(languages.slice(-3),['en','zh-CN','en']);
+  change('[data-setting="language"]','zh-TW');
+  controller.handleMessage(snapshot(13,{language:'zh-TW'}));
+  assert.equal(find('[data-settings-heading]').textContent,'通用');
+  assert.equal(find('[data-settings-text="language"]').textContent,'語言');
+  controller.handleMessage(snapshot(14,{language:'zh-CN',uiTheme:'light-blue'}));
   controller.handleMessage({version:1,type:'account-state',revision:1,status:'signed-in',busy:false,error:'',
     profile:{id:'1',displayName:'原昵称',avatarUrl:'',vip:false,vipExpiresAt:''}});
   controller.show('user');
@@ -90,27 +100,28 @@ try {
   controller.show('about');
   find('[data-settings-action="checkUpdate"]').click();
   assert.deepEqual(commands.at(-1),['checkUpdate',{}]);
-  controller.handleMessage(snapshot(12,{language:'en',update:{status:'incompatible',version:'2.0',progress:0}}));
+  controller.handleMessage(snapshot(20,{language:'en',update:{status:'incompatible',version:'2.0',progress:0}}));
   assert.match(find('[data-update-status]').textContent,/compatible/i);
   assert.equal(find('[data-settings-action="downloadUpdate"]').hidden,true);
   assert.equal(find('[data-settings-action="installUpdate"]').hidden,true);
-  for(const [revision,status,action] of [[13,'available','downloadUpdate'],[14,'ready','installUpdate']]) {
+  for(const [revision,status,action] of [[21,'available','downloadUpdate'],[22,'ready','installUpdate']]) {
     controller.handleMessage(snapshot(revision,{update:{status,version:'2.0',progress:0}}));
     assert.equal(find(`[data-settings-action="${action}"]`).hidden,false);
     find(`[data-settings-action="${action}"]`).click();
     assert.deepEqual(commands.at(-1),[action,{}]);
   }
-  controller.handleMessage(snapshot(15,{busy:true,update:{status:'downloading',version:'2.0',progress:54}}));
+  controller.handleMessage(snapshot(23,{busy:true,update:{status:'downloading',version:'2.0',progress:54}}));
   assert.equal(find('[data-update-progress]').value,54);
-  controller.handleMessage(snapshot(16,{error:'network',update:{status:'error',version:'2.0',progress:54}}));
+  controller.handleMessage(snapshot(24,{error:'network',update:{status:'error',version:'2.0',progress:54}}));
   assert.equal(find('[data-settings-action="checkUpdate"]').disabled,false);
   assert.match(find('[data-settings-message]').textContent,/网络/);
   controller.show('diagnostics');
   assert.equal(find('[data-settings-heading]').textContent,'通用');
   assert.equal(host.querySelector('[data-settings-section="diagnostics"]'),null,'诊断入口本版隐藏');
   assert.equal(find('[data-settings-panel="diagnostics"]').hidden,true,'深链接不会打开已禁用诊断页');
-  controller.handleMessage(snapshot(15,{language:'en'}));
-  assert.match(find('[data-settings-heading]').textContent,/通用/);
+  controller.handleMessage(snapshot(25,{language:'en'}));
+  assert.equal(find('[data-settings-heading]').textContent,'General');
+  controller.handleMessage(snapshot(26,{language:'zh-CN'}));
   controller.show('support');
   assert.equal(find('[data-settings-heading]').textContent,'问题反馈');
   assert.equal(find('[data-settings-panel="support"]').hidden,false,'正式反馈页面允许通过导航打开');
@@ -151,6 +162,7 @@ try {
   }
   sent=true;
   recovered.show('autostart');
+  assert.equal(find('[data-settings-heading]').textContent,'通用','retired startup deep link falls back to General');
   change('[data-setting="autostart"]',true);
   recovered.handleMessage(snapshot(60,{autostart:true,error:'startup-rollback'}));
   assert.equal(find('[data-setting="autostart"]').checked,true,'回滚失败时以 native 实际确认状态为准，不捏造回滚成功');
@@ -158,7 +170,7 @@ try {
   assert.equal(find('[data-setting="autostart"]').checked,true,'其他目录旧版命令仍在自启时不能假关闭');
   assert.match(find('[data-settings-message]').textContent,/启动项.*未.*更改|未.*更改.*启动项/);
   recovered.dispose();
-  console.log('设置 DOM：五栏、默认值、pending/错误回退、双向语言、独立账号草稿、返回/滚动、兼容更新状态、反馈入口、断桥/dispose 通过。');
+  console.log('设置 DOM：自启归入通用、旧主题兼容、繁体切换、pending/错误回退、账号草稿、更新与反馈回归通过。');
 } finally {
   controller.dispose();titlebar.dispose();dom.window.close();
 }

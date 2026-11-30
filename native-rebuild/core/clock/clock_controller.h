@@ -9,6 +9,8 @@ public:
     virtual bool Apply(bool enabled, Style style, const Appearance& appearance) = 0;
     virtual bool IsRunning() const = 0;
     virtual void Center() = 0;
+    // Centres across the screen and keeps the height; nothing by default.
+    virtual void CenterHorizontally() {}
     virtual void Shutdown() = 0;
 };
 class ClockController final {

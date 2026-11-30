@@ -99,7 +99,7 @@ std::string CreateUuid(){
 // below the Dock), so a clicked clock or player never covers its icons.
 WidgetWindowPorts Shelf(WidgetWindowPorts ports,std::function<float(float,float)> radius,
     std::function<std::optional<WidgetRect>(float,float)> reveal){
-    ports.shelf=true;ports.cornerRadius=std::move(radius);ports.revealBounds=std::move(reveal);return ports;
+    ports.shelf=true;ports.glassScope=lume::platform::windows::glass_scope::Organizer;ports.cornerRadius=std::move(radius);ports.revealBounds=std::move(reveal);return ports;
 }
 }
 std::vector<std::wstring> detail::OrganizerIconPathsForViewport(const organizer::Collection& collection,
@@ -964,7 +964,7 @@ struct OrganizerSession::Impl {
                 return;
             }
             if(command==3){owner.Create(*this);return;}
-            if(command==11){if(owner.openSettings)owner.openSettings();return;}
+            if(command==11){owner.Select(id);if(owner.openSettings)owner.openSettings();return;}
             if(command==1){owner.Close(*this);return;}
             if(command==8||command==9){owner.Native(*this,command==8?WidgetAction::Liquid:WidgetAction::Frosted,window.Bounds());return;}
             if(command==10){owner.Native(*this,WidgetAction::Reset,window.Bounds());return;}
@@ -1008,10 +1008,11 @@ struct OrganizerSession::Impl {
             }
             Gdiplus::GdiplusStartupInput input;ULONG_PTR token=0;
             if(Gdiplus::GdiplusStartup(&token,&input,nullptr)!=Gdiplus::Ok)return;
-            const auto paths=item?SelectedPaths():std::vector<std::string>{};
+            const auto paths=SelectedPaths();
             menu=true;
             const auto command=LumeWidgetMenu::ShowOrganizer(window.Handle(),point,
-                c->mode==organizer::Mode::Collapsed,c->layout==organizer::Layout::List,c->frosted,c->locked,item,owner.desktopSource.CanRecycle(paths));
+                c->mode==organizer::Mode::Collapsed,c->layout==organizer::Layout::List,c->frosted,c->locked,
+                owner.desktopSource.CanRecycle(paths),!paths.empty());
             menu=false;Gdiplus::GdiplusShutdown(token);
             if(command==LumeWidgetMenu::OrganizerDeleteIcon)DeleteIcons(paths);
             else Command(command);
@@ -1023,7 +1024,9 @@ struct OrganizerSession::Impl {
             SendMessageW(nameTip,TTM_TRACKACTIVATE,FALSE,reinterpret_cast<LPARAM>(&tool));
         }
         bool CanShowNameTip(OrganizerHit hit)const{
-            return !pressed&&!marquee&&!externalDrop&&!editor&&!menu&&GetCapture()==nullptr&&
+            const auto* collection=Collection();
+            return collection&&(!ItemHit(hit)||collection->showNames)&&
+                !pressed&&!marquee&&!externalDrop&&!editor&&!menu&&GetCapture()==nullptr&&
                 (ItemHit(hit)||hit.kind==OrganizerHit::Kind::Title||hit.kind==OrganizerHit::Kind::Tab);
         }
         void ShowNameTip(HWND hwnd,OrganizerHit hit,LPARAM location){
@@ -1497,10 +1500,59 @@ struct OrganizerSession::Impl {
         }
         return materialState;
     }
+    // The organizer windows the settings page lists as 组件一, 组件二, ...
+    static constexpr std::size_t PageWindows=16;
+    std::vector<const organizer::Collection*> Windows()const{
+        std::vector<const organizer::Collection*> windows;
+        for(const auto& c:state.collections)if(c.parent.empty()&&c.enabled&&windows.size()<PageWindows)windows.push_back(&c);
+        return windows;
+    }
+    // The window whose settings the page shows: the chosen one while it is on
+    // the desktop, else the one holding the default collection.
+    const organizer::Collection* Shown()const{
+        if(const auto* chosen=organizer::Find(state,selectedHost);chosen&&chosen->parent.empty()&&chosen->enabled){
+            const auto windows=Windows();
+            if(std::find(windows.begin(),windows.end(),chosen)!=windows.end())return chosen;
+        }
+        const auto* host=organizer::Host(state,organizer::DefaultCollectionId);
+        return host?host:organizer::Find(state,organizer::DefaultCollectionId);
+    }
+    uint32_t SelectedGlassScope()const{
+        const auto* shown=Shown();
+        return lume::platform::windows::glass_scope::ForInstance(lume::platform::windows::glass_scope::Organizer,
+            static_cast<uint32_t>(shown?shown->glassSlot:0));
+    }
+    // 打开设置 or a material choice on a window: the page turns to that window.
+    void Select(const std::string& hostId){
+        const auto* before=Shown();selectedHost=hostId;
+        if(Shown()==before)return;
+        if(glassChanged)glassChanged();
+        Publish(false);
+    }
+    // Each host window but the first gets a glass slot of its own.
+    void AssignGlassSlots(){
+        const auto* primary=organizer::Host(state,organizer::DefaultCollectionId);
+        std::array<bool,organizer::MaxGlassSlot+1> used{};
+        for(auto& c:state.collections){
+            if(!c.parent.empty())c.glassSlot=0;  // A tab uses its host's.
+            else if(c.glassSlot>0&&!used[static_cast<std::size_t>(c.glassSlot)])used[static_cast<std::size_t>(c.glassSlot)]=true;
+            else c.glassSlot=0;
+        }
+        for(auto& c:state.collections){
+            if(!c.parent.empty()||c.glassSlot||&c==primary||!c.enabled)continue;
+            for(int slot=1;slot<=organizer::MaxGlassSlot;++slot){
+                if(used[static_cast<std::size_t>(slot)])continue;
+                used[static_cast<std::size_t>(slot)]=true;c.glassSlot=slot;glassSlotsAssigned=true;
+                if(glassInherit)glassInherit(lume::platform::windows::glass_scope::ForInstance(
+                    lume::platform::windows::glass_scope::Organizer,static_cast<uint32_t>(slot)));
+                break;
+            }
+        }
+    }
     std::wstring State(bool applied=false,bool saved=false)const{
         const auto* item=organizer::Find(state,organizer::DefaultCollectionId);
-        // Window state lives on the host, which differs when default is a tab.
-        const auto* host=organizer::Host(state,organizer::DefaultCollectionId);if(!host)host=item;
+        // Window settings are those of the window the page shows.
+        const auto* host=Shown();if(!host)host=item;
         const bool collapsed=host&&host->mode==organizer::Mode::Collapsed;
         // Report the size the window actually uses, never a raw stored value
         // the page would reject (the bridge requires the clamped ranges).
@@ -1525,6 +1577,13 @@ struct OrganizerSession::Impl {
             {"title",item?item->title:"桌面收纳"},{"count",item?item->items.size():0},{"mode",collapsed?"collapsed":"expanded"},
             {"layout",host&&host->layout==organizer::Layout::List?"list":"icons"},{"collections",std::move(collections)}};
         value["iconScale"]=host?host->iconScale:70;
+        value["iconSpacing"]=host?host->iconSpacing:organizer::DefaultIconSpacing;
+        value["showNames"]=host?host->showNames:true;
+        const auto windows=Windows();
+        const auto shown=std::find(windows.begin(),windows.end(),host);
+        value["instances"]=std::max<std::size_t>(1,windows.size());
+        value["instance"]=shown==windows.end()?1:static_cast<int>(shown-windows.begin())+1;
+        value["collectNew"]=state.newEntries.enabled;
         return Wide(value.dump());
     }
     void Publish(bool failed){if(notify&&!stopped)notify(State(),failed);}
@@ -1560,9 +1619,12 @@ struct OrganizerSession::Impl {
         }
         if(!enabled)return true;
         PlaceDesktopDefaults();
+        AssignGlassSlots();
         for(const auto& collection:state.collections){
             if(!collection.enabled||!collection.parent.empty())continue;
             auto& entry=entries[collection.id];if(!entry)entry=std::make_unique<Entry>(*this,collection.id);
+            entry->window.SetGlassScope(lume::platform::windows::glass_scope::ForInstance(
+                lume::platform::windows::glass_scope::Organizer,static_cast<uint32_t>(collection.glassSlot)));
             if(!entry->Configure())return false;
         }
         if(automaticDesktop&&!desktopSource.Start())return false;
@@ -1570,14 +1632,18 @@ struct OrganizerSession::Impl {
     }
     bool Restore(){if(stopped)return false;
         if(automaticDesktop)organizer::EnsureDesktopCollections(state);
-        applying=true;const bool ok=Runtime();applying=false;if(!ok){desktopSource.Stop();error="runtime";for(auto& pair:entries)pair.second->Stop();}return ok;}
+        applying=true;const bool ok=Runtime();applying=false;if(!ok){desktopSource.Stop();error="runtime";for(auto& pair:entries)pair.second->Stop();}
+        // A slot handed out here is kept: handing it out again at the next
+        // start would copy the first window's glass over what was tuned since.
+        if(ok&&std::exchange(glassSlotsAssigned,false))store.Save(path,state);
+        return ok;}
     void SynchronizeDesktop(organizer::DesktopSnapshot snapshot){
         if(stopped||applying||!automaticDesktop||!snapshot.complete||!Running())return;
         for(const auto& [id,entry]:entries){
             (void)id;
             if(entry->interaction.Dragging()||entry->marquee||entry->windowMoving||entry->editor||entry->menu)return;
         }
-        auto next=state;const auto result=organizer::SyncDesktop(next,snapshot,PathKey);
+        auto next=state;const auto result=organizer::SyncDesktop(next,snapshot,PathKey,CreateUuid());
         if(result.changed){
             const bool ok=Apply([&](auto& current){
                 // Preserve current geometry captured by Apply; only references
@@ -1683,23 +1749,52 @@ struct OrganizerSession::Impl {
         if(stopped||applying)return {};
         if(command==ui::PageCommand::Ready)return State();
         if(!organizer::Find(state,organizer::DefaultCollectionId))return {};
-        if(command>=ui::PageCommand::OrganizerIconScaleFirst&&command<=ui::PageCommand::OrganizerIconScaleLast){
-            const int scale=50+static_cast<int>(command)-static_cast<int>(ui::PageCommand::OrganizerIconScaleFirst);
-            const bool saved=Apply([&](auto& s){for(auto& c:s.collections)c.iconScale=scale;});
+        if(command>=ui::PageCommand::OrganizerInstanceFirst&&command<=ui::PageCommand::OrganizerInstanceLast){
+            const auto windows=Windows();
+            const auto choice=static_cast<std::size_t>(static_cast<int>(command)-static_cast<int>(ui::PageCommand::OrganizerInstanceFirst));
+            if(choice<windows.size()){
+                const auto* before=Shown();selectedHost=windows[choice]->id;
+                if(Shown()!=before&&glassChanged)glassChanged();
+            }
+            return State();
+        }
+        if(command==ui::PageCommand::OrganizerCollectNewOn||command==ui::PageCommand::OrganizerCollectNewOff){
+            const bool on=command==ui::PageCommand::OrganizerCollectNewOn;
+            const bool saved=Apply([&](auto& s){s.newEntries.enabled=on;});
             return State(true,saved);
         }
+        // The page's settings are those of one window: its host and its tabs.
+        const auto* shownHost=Shown();const std::string shownId=shownHost?shownHost->id:std::string(organizer::DefaultCollectionId);
+        const auto group=[shownId](organizer::State& s,const std::function<void(organizer::Collection&)>& change){
+            for(auto& c:s.collections)if(c.id==shownId||c.parent==shownId)change(c);
+        };
+        if(command>=ui::PageCommand::OrganizerIconScaleFirst&&command<=ui::PageCommand::OrganizerIconScaleLast){
+            const int scale=50+static_cast<int>(command)-static_cast<int>(ui::PageCommand::OrganizerIconScaleFirst);
+            const bool saved=Apply([&](auto& s){group(s,[&](auto& c){c.iconScale=scale;});});
+            return State(true,saved);
+        }
+        if(command>=ui::PageCommand::OrganizerIconSpacingFirst&&command<=ui::PageCommand::OrganizerIconSpacingLast){
+            const int spacing=static_cast<int>(command)-static_cast<int>(ui::PageCommand::OrganizerIconSpacingFirst);
+            const bool saved=Apply([&](auto& s){group(s,[&](auto& c){c.iconSpacing=spacing;});});
+            return State(true,saved);
+        }
+        if(command==ui::PageCommand::OrganizerShowNamesOn||command==ui::PageCommand::OrganizerShowNamesOff){
+            for(auto& entry:entries)entry.second->HideNameTip();
+        }
         if(command==ui::PageCommand::OrganizerReset){
-            const auto entry=entries.find(organizer::DefaultCollectionId);
+            const auto entry=entries.find(shownId);
             if(entry!=entries.end())entry->second->CancelDrag();
         }
         bool handled=false;
         switch(command){
             case ui::PageCommand::OrganizerEnable:handled=Apply([&](auto& s){if(automaticDesktop)organizer::EnsureDesktopCollections(s);organizer::Find(s,organizer::DefaultCollectionId)->enabled=true;});break;
             case ui::PageCommand::OrganizerDisable:handled=Apply([](auto& s){organizer::Find(s,organizer::DefaultCollectionId)->enabled=false;});break;
-            case ui::PageCommand::OrganizerLiquidGlass:handled=Apply([](auto& s){for(auto& c:s.collections)c.frosted=false;});break;
-            case ui::PageCommand::OrganizerFrostedGlass:handled=Apply([](auto& s){for(auto& c:s.collections)c.frosted=true;});break;
+            case ui::PageCommand::OrganizerLiquidGlass:handled=Apply([&](auto& s){group(s,[](auto& c){c.frosted=false;});});break;
+            case ui::PageCommand::OrganizerFrostedGlass:handled=Apply([&](auto& s){group(s,[](auto& c){c.frosted=true;});});break;
+            case ui::PageCommand::OrganizerShowNamesOn:handled=Apply([&](auto& s){group(s,[](auto& c){c.showNames=true;});});break;
+            case ui::PageCommand::OrganizerShowNamesOff:handled=Apply([&](auto& s){group(s,[](auto& c){c.showNames=false;});});break;
             case ui::PageCommand::OrganizerReset:handled=Apply([&](auto& s){
-                organizer::Reset(*organizer::Find(s,organizer::DefaultCollectionId));
+                if(auto* shown=organizer::Find(s,shownId))organizer::Reset(*shown);
                 if(automaticDesktop)organizer::RestoreDesktopCollections(s);});break;
             default:return {};
         }
@@ -1707,10 +1802,12 @@ struct OrganizerSession::Impl {
     }
     void Native(Entry& entry,WidgetAction action,const widget::Preferences& bounds){
         if(stopped||applying)return;
-        if(action==WidgetAction::Settings){if(openSettings)openSettings();return;}
+        if(action==WidgetAction::Settings){Select(entry.id);if(openSettings)openSettings();return;}
         if(!entry.Collection()||action==WidgetAction::Refresh)return;
         const auto request=materialSelection;
         if(request&&(action==WidgetAction::Liquid||action==WidgetAction::Frosted)){
+            // The choice is applied through the page's command, to this window.
+            Select(entry.id);
             request(action==WidgetAction::Liquid?ui::PageCommand::OrganizerLiquidGlass:ui::PageCommand::OrganizerFrostedGlass,entry.window.Handle());return;
         }
         if(action==WidgetAction::Close){Close(entry);return;}
@@ -1839,6 +1936,11 @@ struct OrganizerSession::Impl {
     // over the clock or the window's own clear margin, not the wallpaper.
     std::function<bool(POINT)> overDesktop=[](POINT screen){return !OverProgram(screen);};
     bool desktopDefaultsPlaced=false;
+    // The window the settings page shows; empty for the first.
+    std::string selectedHost;
+    bool glassSlotsAssigned=false;
+    std::function<void(uint32_t)> glassInherit;
+    std::function<void()> glassChanged;
     DesktopOrganizerSource desktopSource;
 };
 OrganizerSession::OrganizerSession(HINSTANCE instance,std::string path,Notify notify,std::function<void()> settings,
@@ -1847,6 +1949,10 @@ OrganizerSession::OrganizerSession(HINSTANCE instance,std::string path,Notify no
 OrganizerSession::~OrganizerSession()=default;
 bool OrganizerSession::Restore(){return impl_->Restore();}
 void OrganizerSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler){impl_->materialSelection=std::move(handler);}
+void OrganizerSession::SetGlassHandlers(std::function<void(uint32_t)> inherit,std::function<void()> changed){
+    impl_->glassInherit=std::move(inherit);impl_->glassChanged=std::move(changed);
+}
+uint32_t OrganizerSession::SelectedGlassScope()const{return impl_->SelectedGlassScope();}
 std::optional<std::wstring> OrganizerSession::HandlePage(ui::PageCommand c){return impl_->HandlePage(c);}
 std::wstring OrganizerSession::State()const{return impl_->State();}
 void OrganizerSession::Shutdown(){impl_->Shutdown();}

@@ -116,9 +116,10 @@ struct Surface::MaterialLayer {
         for(HWND ancestor=GetWindow(window,GW_OWNER);ancestor;ancestor=GetWindow(ancestor,GW_OWNER))
             if(GetPropW(ancestor,lume::window_ids::GlassOwnerProp))p.sceneAnchor=ancestor;
         // Popups use the calendar's own material, liquid or frosted.
-        p.frosted=surface.preferences_.material!=calendar::Material::LiquidGlass;  // Solid uses frosted popups.
-        p.opticalProfile=1;p.cornerRadius=8.f;
-        p.lightForeground=surface.preferences_.textColor.rgb!=0;
+        p.frosted=surface.preferences_.MaterialChoice()!=calendar::Material::LiquidGlass;  // Solid uses frosted popups.
+        p.opticalProfile=1;p.cornerRadius=8.f;p.studioScope=lume::platform::windows::glass_scope::Calendar;
+        const auto rgb=surface.preferences_.TextColor().rgb;
+        p.lightForeground=299*((rgb>>16)&255)+587*((rgb>>8)&255)+114*(rgb&255)>=128000;
         BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);
         p.reducedMotion=!animation;
         failed=!runtime.Attach(p);
@@ -409,7 +410,7 @@ void Fence(const std::vector<HWND> &items,HWND current,bool backwards) {
     i=(i+(backwards?-1:1)+static_cast<int>(enabled.size()))%static_cast<int>(enabled.size());
     SetFocus(enabled[static_cast<std::size_t>(i)]);
 }
-Surface::Surface(unsigned d,const calendar::Preferences &p):dpi(d),foreground(Rgb(p.textColor.rgb)),accent(Rgb(p.highlightColor.rgb)),preferences_(p){
+Surface::Surface(unsigned d,const calendar::Preferences &p):dpi(d),foreground(Rgb(p.TextColor().rgb)),accent(Rgb(p.HighlightColor().rgb)),preferences_(p){
     Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&graphicsToken_,&input,nullptr);
     // The native EDIT keeps input semantics and font metrics. Its visible text
     // is painted by the DirectWrite adapter, including the glass matte passes.

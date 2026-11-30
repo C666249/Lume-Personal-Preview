@@ -92,7 +92,7 @@ int main(){
     Check(result==0,"application clean exit");Check(state.ready==2&&state.stage==2,"complete two manager lifecycles");
     Check(!PerformanceWindow()&&!app.ManagerHandle(),"all windows released");
     platform::windows::LocalSettingsFileStore files;
-    widget::PreferencesStore store(files,{340,216,320,204,720,720});
+    widget::PreferencesStore store(files,{320,152,320,152,720,720});
     const auto saved=store.Load(performancePath);
     Check(saved.state==widget::LoadState::Loaded&&!saved.value.enabled&&!saved.value.frosted,"native close persisted disabled and page selected material");
     return passed?0:1;

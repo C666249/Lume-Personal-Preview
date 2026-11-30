@@ -1,10 +1,12 @@
 #include "apps/shell/dynamic_island_session.h"
 #include "platform/windows/dynamic_island/off_work_voice_captions.h"
 #include "apps/shell/island_notification_preferences.h"
+#include "apps/shell/island_tools_preferences.h"
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/text_util.h"
 #include "platform/windows/dynamic_island/island_window.h"
+#include "platform/windows/dynamic_island/island_tools_data.h"
 #include "platform/windows/dynamic_island/island_preview.h"
 #include "platform/windows/dynamic_island/notification_receiver.h"
 #include "platform/windows/dynamic_island/notification_audio.h"
@@ -16,6 +18,7 @@
 #include <chrono>
 #include <deque>
 #include <atomic>
+#include <limits>
 #include <shellapi.h>
 
 namespace lume::shell {
@@ -67,6 +70,7 @@ struct DynamicIslandSession::Impl {
     LocalSettingsFileStore local;
     settings::IFileStore& files;
     IslandNotificationPreferences notificationPreferences;
+    IslandToolsPreferences toolsPreferences;
     IslandReminderScheduler reminderScheduler;
     IslandNotificationReceiver notificationReceiver;
     struct PendingNotification { IslandNotification notice; std::uint64_t expires=0; bool deferredLogged=false; };
@@ -84,6 +88,11 @@ struct DynamicIslandSession::Impl {
     widget::Preferences prefs;
     widget::LoadState load = widget::LoadState::Fresh;
     dynamic_island::Model model;
+    std::shared_ptr<IslandToolsData> tools;
+    HWND toolsWakeWindow=nullptr;
+    bool toolsWatching=false,toolsVisible=false,toolsApplying=false,toolsUpdatePending=false;
+    std::uint64_t toolsRevision=0;
+    std::string toolsError;
     IslandWindow window;
     std::vector<std::unique_ptr<IslandWindow>> mirrors;
     std::vector<IslandMonitor> screens;
@@ -113,9 +122,17 @@ struct DynamicIslandSession::Impl {
     }
     Impl(HINSTANCE module, DynamicIslandSessionOptions o, settings::IFileStore* f)
         : options(std::move(o)), instance(module), files(f?*f:local), notificationPreferences(files,options.preferencesPath),
+          toolsPreferences(files,options.preferencesPath),
           store(files,limits), prefs(widget::Defaults(limits)),
           window(module,[this](dynamic_island::Action action){Action(action);},options.notificationAllowed,
               options.editWidget) {
+        const auto path=std::filesystem::u8path(options.preferencesPath);
+        tools=std::make_shared<IslandToolsData>(!f&&path.is_absolute()?std::filesystem::path(path.wstring()+L".tools"):std::filesystem::path{});
+        const auto& toolSettings=toolsPreferences.Snapshot();
+        tools->ApplyPreferences(toolSettings.clipboardEnabled,toolSettings.stashEnabled,static_cast<std::size_t>(toolSettings.clipboardLimit));
+        toolsError=toolsPreferences.Error();
+        tools->onChanged=[this]{ToolsChanged();};
+        window.SetToolsData(tools);
         window.SetTodoSource(options.todos);
         const auto loaded=store.Load(options.preferencesPath);prefs=loaded.value;load=loaded.state;
         prefs.locked = true;
@@ -169,6 +186,7 @@ struct DynamicIslandSession::Impl {
                 // Only the first window polls media and the display inventory.
                 if(action!=dynamic_island::Action::Tick)Action(action,mirrorIndex<mirrors.size()?mirrors[mirrorIndex]->Handle():nullptr);
             },options.notificationAllowed,options.editWidget);
+            mirror->SetToolsData(tools);
             mirror->SetTodoSource(options.todos);mirrors.push_back(std::move(mirror));
         }
         const auto released=ReleasedDisplay(value);
@@ -233,6 +251,7 @@ struct DynamicIslandSession::Impl {
         const auto flag=[&](const char* key,bool& out){const auto it=json.find(key);if(it!=json.end()&&it->is_boolean())out=it->get<bool>();};
         flag("hideFullscreen",display.hideFullscreen);
         flag("topmost",display.topmost);flag("hoverExpand",display.hoverExpand);flag("autoHide",display.autoHide);
+        flag("autoPopupEnabled",display.autoPopupEnabled);
         // Legacy chat-message preferences are intentionally no longer consumed.
         const auto layout=json.find("expandedLayout");
         if(layout!=json.end()&&layout->is_number_integer()&&*layout>=0&&*layout<=dynamic_island::ExpandedLayoutMaximum)
@@ -314,6 +333,7 @@ struct DynamicIslandSession::Impl {
         const auto path=DisplayPath();if(path.empty())return true;
         const auto text=nlohmann::json{{"version",1},{"screen",next.screen},{"hideFullscreen",next.hideFullscreen},
             {"topmost",next.topmost},{"hoverExpand",next.hoverExpand},{"autoHide",next.autoHide},{"size",SizeName(next.size)},
+            {"autoPopupEnabled",next.autoPopupEnabled},
             {"expandedLayout",dynamic_island::EncodeExpandedLayout(next.expandedWidgets)},
             {"material",MaterialName(next.material)},{"shape",ShapeName(next.shape)},{"clockStyle",ClockStyleName(next.clockStyle)},
             {"calendarStyle",CalendarStyleName(next.calendarStyle)},
@@ -385,6 +405,131 @@ struct DynamicIslandSession::Impl {
         const bool receiving=notificationsEnabled&&((p.messagesQQ&&(runtime["qq"]=="connected"||runtime["qq"]=="attention"))||(p.messagesWeChat&&runtime["wechat"]=="listening"));
         state["runtime"]=runtime;state["receiving"]=receiving;state["availability"]=receiving?"ready":"not-connected";
         const auto encoded=state.dump(-1,' ',true);return {encoded.begin(),encoded.end()};
+    }
+    std::wstring ToolsState(const char* result="snapshot",bool saved=false,bool includeItems=true) const {
+        using Json=nlohmann::json;
+        Json items=Json::array();
+        if(includeItems)for(const auto& clip:tools->history){
+            if(!clip)continue;
+            const char* kind=clip->kind==IslandClip::Kind::Files?"files":clip->kind==IslandClip::Kind::Image?"image":"text";
+            std::wstring detail;
+            if(clip->kind==IslandClip::Kind::Files){
+                for(const auto& path:clip->files){
+                    if(!detail.empty())detail+=L"\n";
+                    detail+=path;
+                    if(detail.size()>IslandTextLimit){detail.resize(IslandTextLimit);break;}
+                }
+            }else if(clip->kind==IslandClip::Kind::Image){
+                detail=std::to_wstring(clip->imageWidth)+L" \u00d7 "+std::to_wstring(clip->imageHeight);
+            }
+            items.push_back({{"id",std::to_string(clip->id)},{"kind",kind},
+                {"label",text::Utf8(IslandClipLabel(*clip,english))},
+                {"text",clip->kind==IslandClip::Kind::Text?text::Utf8(clip->text):std::string{}},
+                {"detail",text::Utf8(detail)}});
+        }
+        const auto& p=toolsPreferences.Snapshot();
+        const Json state{{"version",1},{"type","island-tools-state"},
+            {"preferences",{{"clipboardEnabled",p.clipboardEnabled},{"stashEnabled",p.stashEnabled},{"clipboardLimit",p.clipboardLimit}}},
+            {"revision",toolsRevision},{"items",std::move(items)},{"stashCount",tools->files.size()},
+            {"result",result},{"saved",saved},{"error",toolsError}};
+        const auto encoded=state.dump(-1,' ',true);return {encoded.begin(),encoded.end()};
+    }
+    static LRESULT CALLBACK ToolsWakeProcedure(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
+        if(message==WM_NCCREATE){
+            const auto create=reinterpret_cast<CREATESTRUCTW*>(lparam);
+            SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+        }
+        const auto self=reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+        if(message==WM_TIMER&&wparam==1){
+            KillTimer(hwnd,1);
+            if(self){
+                self->toolsUpdatePending=false;
+                if(!self->stopped&&self->toolsWatching&&self->toolsVisible&&self->options.notify)
+                    self->options.notify(self->ToolsState());
+            }
+            return 0;
+        }
+        if(message==WM_NCDESTROY)SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);
+        return DefWindowProcW(hwnd,message,wparam,lparam);
+    }
+    bool EnsureToolsWake(){
+        if(toolsWakeWindow)return true;
+        WNDCLASSW type{};type.hInstance=instance;type.lpfnWndProc=ToolsWakeProcedure;
+        type.lpszClassName=L"LumeIslandToolsDispatch";
+        if(!RegisterClassW(&type)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
+        toolsWakeWindow=CreateWindowExW(0,type.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,instance,this);
+        return toolsWakeWindow!=nullptr;
+    }
+    void ClearToolsWake(){
+        if(toolsWakeWindow)DestroyWindow(toolsWakeWindow);
+        toolsWakeWindow=nullptr;toolsUpdatePending=false;
+    }
+    void ToolsChanged(){
+        ++toolsRevision;
+        if(stopped||toolsApplying||!toolsWatching||!toolsVisible||toolsUpdatePending||!EnsureToolsWake())return;
+        // The native model reports UI-thread mutations. A single timer folds
+        // bursts of clipboard changes into one snapshot only while requested.
+        toolsUpdatePending=SetTimer(toolsWakeWindow,1,80,nullptr)!=0;
+    }
+    void SetToolsVisible(bool visible){
+        toolsVisible=visible&&!stopped;
+        if(!toolsVisible){toolsWatching=false;ClearToolsWake();}
+    }
+    std::optional<std::wstring> HandleTools(std::wstring_view raw){
+        using Json=nlohmann::json;
+        if(stopped||raw.size()>1024||raw.find(L"island-tools")==std::wstring_view::npos)return {};
+        const auto message=Json::parse(raw,nullptr,false);
+        if(!message.is_object()||!message.contains("scope")||message["scope"]!="island-tools")return {};
+        const bool common=message.contains("version")&&message["version"].is_number_integer()&&message["version"]==1&&
+            message.contains("action")&&message["action"].is_string();
+        const auto action=common?message["action"].get<std::string>():std::string{};
+        const auto result=action=="set"?"applied":action=="copy"?"copied":action=="remove"?"removed":"snapshot";
+        const auto invalid=[&]{++toolsRevision;toolsError="invalid";return ToolsState(result,false);};
+        if(!common)return invalid();
+        if(action=="snapshot"&&message.size()==3)return ToolsState();
+        if(action=="watch"&&message.size()==4&&message.contains("value")&&message["value"].is_boolean()){
+            toolsWatching=message["value"].get<bool>();
+            if(toolsWatching&&toolsVisible)EnsureToolsWake();else ClearToolsWake();
+            return ToolsState("snapshot",false,toolsWatching);
+        }
+        if(action=="set"&&message.size()==5&&message.contains("key")&&message["key"].is_string()&&message.contains("value")){
+            auto next=toolsPreferences.Snapshot();
+            const auto key=message["key"].get<std::string>();const auto& value=message["value"];
+            if(key=="clipboardEnabled"&&value.is_boolean())next.clipboardEnabled=value.get<bool>();
+            else if(key=="stashEnabled"&&value.is_boolean())next.stashEnabled=value.get<bool>();
+            else if(key=="clipboardLimit"&&value.is_number_integer()&&value>=1&&value<=1000)next.clipboardLimit=value.get<int>();
+            else return invalid();
+            ++toolsRevision;
+            if(!toolsPreferences.Commit(next)){toolsError=toolsPreferences.Error();return ToolsState(result,false);}
+            toolsError.clear();toolsApplying=true;
+            tools->ApplyPreferences(next.clipboardEnabled,next.stashEnabled,static_cast<std::size_t>(next.clipboardLimit));
+            EachWindow([](auto& target){target.RefreshTools();});toolsApplying=false;
+            return ToolsState(result,true);
+        }
+        if((action!="copy"&&action!="remove")||message.size()!=4||!message.contains("id")||!message["id"].is_string())return invalid();
+        const auto idText=message["id"].get<std::string>();
+        std::uint64_t id=0;
+        if(idText.empty()||idText.front()=='0')return invalid();
+        for(const auto ch:idText){
+            if(ch<'0'||ch>'9'||id>(std::numeric_limits<std::uint64_t>::max()-static_cast<unsigned>(ch-'0'))/10)return invalid();
+            id=id*10+static_cast<unsigned>(ch-'0');
+        }
+        ++toolsRevision;
+        const auto clip=tools->FindClip(id);
+        if(!clip){toolsError="missing";return ToolsState(result,false);}
+        toolsError.clear();
+        if(action=="copy"){
+            const bool temporary=!toolsWakeWindow;
+            const auto owner=window.Handle()?window.Handle():EnsureToolsWake()?toolsWakeWindow:nullptr;
+            const bool copied=owner&&WriteIslandClipboard(owner,*clip);
+            if(copied)tools->selfCopySequence=GetClipboardSequenceNumber();else toolsError="clipboard";
+            if(temporary&&(!toolsWatching||!toolsVisible))ClearToolsWake();
+            return ToolsState(result,false);
+        }
+        toolsApplying=true;const bool removed=tools->RemoveClip(id);
+        EachWindow([](auto& target){target.RefreshTools();});toolsApplying=false;
+        if(!removed)toolsError="missing";
+        return ToolsState(result,removed);
     }
     void NotifyNotificationRuntime(){
         const auto runtime=NotificationRuntime();const auto encoded=runtime.dump();
@@ -570,6 +715,7 @@ struct DynamicIslandSession::Impl {
             {"screen",display.screen<0?PrimaryScreen():display.screen},{"screens",std::move(ids)},
             {"remaining",model.RemainingSeconds()},{"hideFullscreen",display.hideFullscreen},
             {"topmost",display.topmost},{"hover",display.hoverExpand},{"autoHide",display.autoHide},{"size",SizeName(display.size)},
+            {"autoPopupEnabled",display.autoPopupEnabled},
             {"material",MaterialName(display.material)},{"shape",ShapeName(display.shape)},{"clockStyle",ClockStyleName(display.clockStyle)},
             {"calendarStyle",CalendarStyleName(display.calendarStyle)},
             {"countdownStyle",CountdownStyleName(display.countdownStyle)},
@@ -743,9 +889,46 @@ struct DynamicIslandSession::Impl {
         case PageCommand::IslandDisable:next.enabled=false;break;
         case PageCommand::IslandLock:case PageCommand::IslandUnlock:next.locked=true;break;
         case PageCommand::IslandReset:{
-            next=widget::Defaults(limits);next.enabled=prefs.enabled;
-            const bool shown=CommitDisplay(IslandDisplay{});const bool saved=Commit(next)&&shown;
-            if(saved){model.CancelFocus();Paint();}return State(true,saved);
+            const IslandDisplay defaults;
+            auto value=display;
+            value.size=defaults.size;
+            value.material=defaults.material;
+            value.hideFullscreen=defaults.hideFullscreen;
+            value.topmost=defaults.topmost;
+            value.hoverExpand=defaults.hoverExpand;
+            value.hoverDelayMs=defaults.hoverDelayMs;
+            value.animationSpeed=defaults.animationSpeed;
+            value.bounce=defaults.bounce;
+            value.autoHide=defaults.autoHide;
+            value.autoPopupEnabled=defaults.autoPopupEnabled;
+            if(dynamic_island::HasExpandedWidget(value.expandedWidgets,dynamic_island::ExpandedWidget::Countdown)){
+                if(value.countdownStyle==IslandCountdownStyle::Violet){
+                    value.countdownSolidColor=defaults.countdownSolidColor;
+                    value.countdownSolidAlpha=defaults.countdownSolidAlpha;
+                }else{
+                    value.countdownTextColor=defaults.countdownTextColor;
+                    value.countdownBackgroundColor=defaults.countdownBackgroundColor;
+                    value.countdownTextAlpha=defaults.countdownTextAlpha;
+                    value.countdownBackgroundAlpha=defaults.countdownBackgroundAlpha;
+                }
+            }
+            const bool saved=CommitDisplay(value);
+            if(saved){load=widget::LoadState::Loaded;model.CancelFocus();Paint();}
+            return State(true,saved);
+        }
+        case PageCommand::IslandAutoPopupOn:case PageCommand::IslandAutoPopupOff:{
+            auto value=display;
+            value.autoPopupEnabled=command==PageCommand::IslandAutoPopupOn;
+            // A rejected save should leave existing popup feedback visible.
+            if(!SaveDisplay(value)){
+                error="save";
+                return State(true,false);
+            }
+            display.autoPopupEnabled=value.autoPopupEnabled;
+            EachWindow([enabled=value.autoPopupEnabled](auto& target){target.SetAutoPopupEnabled(enabled);});
+            load=widget::LoadState::Loaded;
+            error.clear();
+            return State(true,true);
         }
         case PageCommand::IslandHideFullscreenOn:case PageCommand::IslandHideFullscreenOff:
         case PageCommand::IslandTopmostOn:case PageCommand::IslandTopmostOff:
@@ -795,7 +978,12 @@ struct DynamicIslandSession::Impl {
             case PageCommand::IslandCalendarChineseAlmanac:value.calendarStyle=IslandCalendarStyle::ChineseAlmanac;break;
             case PageCommand::IslandCountdownStandard:value.countdownStyle=IslandCountdownStyle::Standard;break;
             case PageCommand::IslandCountdownViolet:value.countdownStyle=IslandCountdownStyle::Violet;break;
-            case PageCommand::IslandResetAppearance:value.shape=IslandShape::Capsule;value.size=IslandSize::Standard;value.material=IslandMaterial::None;break;
+            case PageCommand::IslandResetAppearance:{
+                const IslandDisplay defaults;
+                value.size=defaults.size;
+                value.material=defaults.material;
+                break;
+            }
             default:break;
             }
             const bool saved=CommitDisplay(value);
@@ -813,7 +1001,7 @@ struct DynamicIslandSession::Impl {
     }
     void Open() {if(stopped)return;auto next=prefs;next.enabled=true;if(Commit(next))EachWindow([](auto& target){target.Expand(true);});Notify();}
     void ReleasePreview(){previewRenderer.reset();window.ReleasePreview();previewActive=false;SyncWeatherConsumer(prefs.enabled);}
-    void Shutdown() {if(stopped)return;ClearNotifications();notificationReceiver.SetWakeTarget(nullptr,0,0);notificationReceiver.Shutdown();SyncNotificationWake(false);notificationsEnabled=false;ReleasePreview();EachWindow([](auto& target){target.SetTodoSource({});});StopWindows();SyncWeatherConsumer(false);stopped=true;model.CancelFocus();options.notify={};options.control={};options.openSettings={};options.editWidget={};options.weatherActive={};}
+    void Shutdown() {if(stopped)return;tools->onChanged={};SetToolsVisible(false);ClearNotifications();notificationReceiver.SetWakeTarget(nullptr,0,0);notificationReceiver.Shutdown();SyncNotificationWake(false);notificationsEnabled=false;ReleasePreview();EachWindow([](auto& target){target.SetTodoSource({});});StopWindows();SyncWeatherConsumer(false);stopped=true;model.CancelFocus();options.notify={};options.control={};options.openSettings={};options.editWidget={};options.weatherActive={};}
     ~Impl(){Shutdown();}
 };
 DynamicIslandSession::DynamicIslandSession(HINSTANCE instance,DynamicIslandSessionOptions options,settings::IFileStore* files)
@@ -826,6 +1014,8 @@ std::optional<std::wstring> DynamicIslandSession::HandlePage(ui::PageCommand com
 std::optional<std::wstring> DynamicIslandSession::HandleNotifications(std::wstring_view message){
     return impl_->HandleNotifications(message);
 }
+std::optional<std::wstring> DynamicIslandSession::HandleTools(std::wstring_view message){return impl_->HandleTools(message);}
+void DynamicIslandSession::SetToolsVisible(bool visible){impl_->SetToolsVisible(visible);}
 std::wstring DynamicIslandSession::NotificationsState()const{return impl_->NotificationsState();}
 void DynamicIslandSession::PollNotifications(){impl_->PollNotifications();}
 std::wstring DynamicIslandSession::State()const{return impl_->State();}

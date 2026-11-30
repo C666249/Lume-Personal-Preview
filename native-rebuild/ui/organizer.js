@@ -1,4 +1,6 @@
-import {settingsFrame,settingsSelect,syncSettingsSelect} from './settings-frame.js';
+import {settingsFrame,settingsSelect,settingsGroup,syncSettingsSelect,settingsReset} from './settings-frame.js';
+import {glassSettingsSection} from './glass-settings.js';
+import {toggle} from './dom.js';
 import {t} from './localization.js';
 import {organizerDisplayedEnabled} from './state.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
@@ -32,13 +34,20 @@ export function organizerPage(state,tab='settings'){
   const description=t('在桌面集中收纳快捷方式、文件与文件夹。','Organize shortcuts, files and folders on your desktop.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
   const body=tab==='settings'?
-    `<div class="setting-row"><label for="organizer-material">${t('材质设置','Material')}</label>${settingsSelect('organizer-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`+
+    settingsGroup(`<div class="setting-row"><label for="organizer-material">${t('材质设置','Material')}</label>${settingsSelect('organizer-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`,t('材质','Material'))+
+    glassSettingsSection('organizer')+
+    settingsGroup(
     `<div class="setting-row">${settingsRange('organizer-icon-scale',t('图标大小','Icon size'),p.iconScale??70,50,120,'%',disabled,'organizer','iconScale')}</div>`+
-    `<div class="reset-row"><button class="reset" data-action="organizer-reset" ${disabled?'disabled':''}>${t('恢复默认','Restore defaults')}</button></div>`:
+    `<div class="setting-row">${settingsRange('organizer-icon-spacing',t('图标间距','Icon spacing'),p.iconSpacing??8,0,24,' px',disabled,'organizer','iconSpacing')}</div>`+
+    `<div class="setting-row"><label>${t('图标名称','Icon names')}</label>${toggle(p.showNames??true,t('图标名称','Icon names'),'organizer-show-names',disabled)}</div>`,t('图标','Icons'))+
+    settingsGroup(
+    `<div class="setting-row"><label>${t('自动收纳新图标','Collect new icons')}</label>${toggle(p.collectNew??true,t('自动收纳新图标','Collect new icons'),'organizer-collect-new',disabled)}</div>`,t('自动收纳','Automatic collection'))+
+    settingsReset('organizer-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3>
       <p>${t('默认有「桌面」和「文件」两个标签，图标大小为 70%。个人桌面和公共桌面上的应用及其快捷方式会自动同步到「桌面」，其他项目会同步到「文件」。','The organizer starts with Desktop and Files tabs and 70% icon size. Apps and app shortcuts from your personal and public desktops sync to Desktop. Other items sync to Files.')}</p>
       <p>${t('可将文件或文件夹拖入收纳，拖动图标排序，双击打开。右键选择「显示方式」，可切换折叠或展开，也可选择列表或图标布局。两项选择分别保存。','Drag files or folders into the organizer, drag icons to reorder them, and double-click to open. In the right-click menu, Display lets you collapse or expand the organizer and choose a list or icon layout. Each choice is saved separately.')}</p>
-      <p>${t('右键图标打开「删除设置」。「移除图标」仅从收纳中隐藏该项，原文件保留在原处。「删除图标」会先请你确认，确认后将所选桌面项目移入回收站。','Right-click an icon and open Deletion settings. Remove icon hides the item from the organizer and keeps the original in place. Delete icon asks for confirmation before moving the selected desktop items to the Recycle Bin.')}</p>
+      <p>${t('右键收纳组件或图标打开「删除设置」。「移除图标」仅从收纳中隐藏已选项目，原文件保留在原处。「删除图标」会先请你确认，确认后将所选桌面项目移入回收站。','Right-click the organizer or an icon to open Deletion settings. Remove icon hides selected items from the organizer and keeps the originals in place. Delete icon asks for confirmation before moving selected desktop items to the Recycle Bin.')}</p>
+      <p>${t('整理好之后桌面上新出现的文件、文件夹和快捷方式，会放进一个名为「新增」的收纳。把图标移到别的收纳或移除后，不会再次出现。','Files, folders and shortcuts that appear on the desktop after it was organized go into a collection named 新增. An icon you move to another collection or remove does not come back.')}</p>
     </div>`;
   return settingsFrame({title:t('图标收纳','Icon organizer'),description,tab,body,status:organizerStatus(state),error:state.organizerStatus==='error',scope:'organizer'});
 }
@@ -55,6 +64,15 @@ export function syncOrganizerControls(root,state){
   });
   syncSettingsSelect(root,'organizer-material',state.organizer.material,materials(),disabled);
   syncSettingsRange(root,'organizer-icon-scale',state.organizer.iconScale??70,50,120,'%',disabled);
+  syncSettingsRange(root,'organizer-icon-spacing',state.organizer.iconSpacing??8,0,24,' px',disabled);
+  root.querySelectorAll('[data-action="organizer-show-names"]').forEach(button=>{
+    const enabled=state.organizer.showNames??true;
+    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
+  });
+  root.querySelectorAll('[data-action="organizer-collect-new"]').forEach(button=>{
+    const enabled=state.organizer.collectNew??true;
+    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
+  });
   const reset=root.querySelector('[data-action="organizer-reset"]');if(reset)reset.disabled=disabled;
   const status=root.querySelector('[data-settings-scope="organizer"] .status');
   if(status){status.textContent=organizerStatus(state);status.hidden=!status.textContent;status.setAttribute('role',state.organizerStatus==='error'?'alert':'status');status.classList.toggle('error',state.organizerStatus==='error');}

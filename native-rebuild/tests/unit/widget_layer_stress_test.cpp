@@ -324,7 +324,7 @@ void Run() {
     NativeCalendarWindow calendar(instance, [](lume::calendar::Action) {}, [] {},
         [] { return lume::calendar::Date{2026, 10, 15}; });
     lume::calendar::Preferences calendarPreferences;
-    calendarPreferences.material = lume::calendar::Material::FrostedGlass;  // This test exercises the glass layer.
+    calendarPreferences.ActiveAppearance().material = lume::calendar::Material::FrostedGlass;  // This test exercises the glass layer.
     calendarPreferences.enabled = true;
     *calendarPreferences.Active() = {180, 400, 420, 340, true};
     Check(calendar.Configure(calendarPreferences) && calendar.Start(), "start real native calendar");
@@ -463,7 +463,7 @@ void Run() {
             Check(glass != nullptr, "real glass remains attached during stress");
             PostMessageW(glass, WM_APP + 1, 0, 0);
         }
-        calendarPreferences.material = cycle % 2 == 0 ? lume::calendar::Material::LiquidGlass :
+        calendarPreferences.ActiveAppearance().material = cycle % 2 == 0 ? lume::calendar::Material::LiquidGlass :
             lume::calendar::Material::FrostedGlass;
         Check(calendar.Configure(calendarPreferences, true, true),
               "reconfigure real calendar while manager owns activation");

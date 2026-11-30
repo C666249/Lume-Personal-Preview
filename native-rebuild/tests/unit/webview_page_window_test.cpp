@@ -7,11 +7,13 @@
 #include <algorithm>
 #include <string>
 #include "composed_corners_test.h"
+#include "vendor/nlohmann/json.hpp"
 
 namespace {
 lume::platform::windows::WebViewPageWindow* verificationWindow = nullptr;
 bool smooth=false;
 bool handshakeOnly=false;
+bool lightHome=false,lightThemeConfirmed=false;
 unsigned verificationRasterDpi=0;
 int readyMessages=0,earlyShows=0;
 HHOOK showHook=nullptr;
@@ -238,7 +240,10 @@ void CALLBACK CloseVerificationWindow(HWND, UINT, UINT_PTR id, DWORD) {
         DwmFlush();
         const auto settled=SampleHomepage(target);
         const double changedFraction=ChangedFraction(settled,firstVisiblePixels);
-        if(changedFraction>.02)firstVisibleHomepage=false;
+        // The light-home case deliberately applies a settings snapshot after
+        // Ready; its titlebar can change colour before the corner sample.
+        // Default mode still verifies an unchanged first homepage frame.
+        if(changedFraction>.02&&!lightHome)firstVisibleHomepage=false;
         std::cout<<"first visible versus settled homepage changedFraction="<<changedFraction<<'\n';
         // A normal HWND_TOP cannot establish a screen-sampling fixture over
         // a topmost notification/tool window. Keep that regression reproducible.
@@ -272,11 +277,12 @@ void CALLBACK CloseVerificationWindow(HWND, UINT, UINT_PTR id, DWORD) {
 int main(int argc,char** argv) {
     using namespace lume::platform::windows;
     if(argc==2&&std::string(argv[1])=="--handshake-only")handshakeOnly=true;
+    else if(argc==2&&std::string(argv[1])=="--light-home")lightHome=true;
     else if(argc==3&&std::string(argv[1])=="--dpi"&&
         (std::string(argv[2])=="96"||std::string(argv[2])=="120"||std::string(argv[2])=="144"||std::string(argv[2])=="192"))
         verificationRasterDpi=static_cast<unsigned>(std::atoi(argv[2]));
     else if(argc!=1) {
-        std::cerr<<"Usage: lume-webview-page-window-test [--handshake-only | --dpi 96|120|144|192]\n";
+        std::cerr<<"Usage: lume-webview-page-window-test [--handshake-only | --light-home | --dpi 96|120|144|192]\n";
         return 2;
     }
     if(handshakeOnly)
@@ -288,6 +294,14 @@ int main(int argc,char** argv) {
     CursorIsolation cursorIsolation(!handshakeOnly);
     WebViewPageWindow window;
     verificationWindow = &window;
+    if(lightHome)window.ConfigureApplicationCommands([](std::wstring_view message) {
+        const auto payload=nlohmann::json::parse(message.begin(),message.end(),nullptr,false);
+        if(!payload.is_object()||payload.value("scope","")!="surface-probe")return;
+        lightThemeConfirmed=payload.value("theme","")=="light-blue"&&payload.value("rootTransparent",false);
+        const bool reducedMotion=payload.value("reducedMotion",false);
+        std::cout<<"light homepage theme and transparent root confirmed="<<lightThemeConfirmed
+            <<" prefersReducedMotion="<<reducedMotion<<'\n';
+    });
     showHook=SetWindowsHookExW(WH_CALLWNDPROC,ObserveFirstShow,nullptr,GetCurrentThreadId());
     if(!showHook){std::cerr<<"first-show observation hook failed\n";return 1;}
     int readyCount = 0;
@@ -298,9 +312,19 @@ int main(int argc,char** argv) {
             // Observation only: no compositor waits, diagnostics I/O,
             // fixture changes or timers before production ShowWindow.
             readyTick=GetTickCount64();
+            if(lightHome)return std::wstring(LR"({"version":1,"type":"app-settings-state","revision":1,"language":"zh-CN","uiTheme":"light-blue","interfaceScale":75,"balancedMode":true,"autostart":false,"busy":false,"error":"","update":{"status":"idle","version":"","progress":0}})");
         }
         return std::wstring(L"{\"version\":1,\"type\":\"settings\",\"clock\":{\"enabled\":false,\"style\":\"mond\"},\"saved\":true}");
-    },true,{},verificationRasterDpi);
+    },true,lightHome?LR"JS(
+      (async()=>{
+        for(let frame=0;frame<60&&document.documentElement.dataset.uiTheme!=='light-blue';++frame)
+          await new Promise(requestAnimationFrame);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        chrome.webview.postMessage({scope:'surface-probe',theme:document.documentElement.dataset.uiTheme,
+          rootTransparent:getComputedStyle(document.documentElement).backgroundColor==='rgba(0, 0, 0, 0)',
+          reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+      })();
+    )JS":L"",verificationRasterDpi);
     UnhookWindowsHookEx(showHook);showHook=nullptr;
     if(firstSampleTimer){KillTimer(nullptr,firstSampleTimer);firstSampleTimer=0;}
     if(closeTimer){KillTimer(nullptr,closeTimer);closeTimer=0;}
@@ -310,7 +334,7 @@ int main(int argc,char** argv) {
         <<" fixtureTick="<<fixtureReadyTick<<" readyTick="<<readyTick
         <<" firstShowTick="<<firstShowTick<<" readyToShowMs="<<(firstShowTick>=readyTick?firstShowTick-readyTick:0)
         <<" showPositionComplete="<<firstShowPositionComplete<<" showOrderValid="<<firstShowOrderValid<<'\n';
-    if (result != 0 || readyCount != 1 || earlyShows ||
+    if (result != 0 || readyCount != 1 || earlyShows || (lightHome&&!lightThemeConfirmed) ||
         (!handshakeOnly&&(!smooth||!firstVisibleHomepage||!startupFixtureReady||
             !fixturePreparedDuringCreate||fixtureReadyTick>readyTick||
             !firstShowPositionComplete||!firstShowOrderValid))) {

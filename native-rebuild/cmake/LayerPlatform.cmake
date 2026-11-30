@@ -118,7 +118,7 @@ add_library(lume-native-clock STATIC
 )
 target_include_directories(lume-native-clock PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-native-clock PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-native-clock PRIVATE lume-core lume-widget-ui d2d1 dwrite windowscodecs ole32 gdiplus user32 gdi32 uuid shell32)
+target_link_libraries(lume-native-clock PUBLIC lume-widget-material PRIVATE lume-core lume-widget-ui d2d1 dwrite windowscodecs ole32 gdiplus user32 gdi32 uuid shell32)
 lume_enable_native_warnings(lume-native-clock)
 find_program(LUME_POWERSHELL NAMES pwsh powershell REQUIRED)
 file(GLOB_RECURSE LUME_MATERIAL_SOURCES CONFIGURE_DEPENDS
@@ -152,13 +152,33 @@ lume_enable_native_warnings(lume-music-desktop-controls)
 
 add_library(lume-performance-view STATIC platform/windows/performance/performance_view.cpp)
 
+add_library(lume-pomodoro-view STATIC platform/windows/pomodoro/pomodoro_view.cpp)
+target_include_directories(lume-pomodoro-view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-pomodoro-view PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-pomodoro-view PUBLIC lume-widget-window lume-core)
+lume_enable_native_warnings(lume-pomodoro-view)
+
+add_library(lume-moments-player STATIC platform/windows/moments/moments_player.cpp)
+target_include_directories(lume-moments-player PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-moments-player PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+# Media Foundation itself is loaded at run time (see the source); only its
+# interface identifiers are linked.
+target_link_libraries(lume-moments-player PUBLIC lume-widget-window PRIVATE mfuuid windowscodecs ole32)
+lume_enable_native_warnings(lume-moments-player)
+
+add_library(lume-countdown-view STATIC platform/windows/countdown/countdown_view.cpp)
+target_include_directories(lume-countdown-view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-countdown-view PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-countdown-view PUBLIC lume-widget-window lume-core)
+lume_enable_native_warnings(lume-countdown-view)
+
 add_library(lume-spectrum-view STATIC platform/windows/spectrum/spectrum_view.cpp)
 target_include_directories(lume-spectrum-view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-spectrum-view PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-spectrum-view PUBLIC lume-widget-ui lume-core)
 lume_enable_native_warnings(lume-spectrum-view)
 
-add_library(lume-weather-view STATIC platform/windows/weather/weather_view.cpp)
+add_library(lume-weather-view STATIC platform/windows/weather/weather_view.cpp platform/windows/weather/weather_styles.cpp)
 target_sources(lume-weather-view INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/weather/weather_assets.rc")
 target_include_directories(lume-weather-view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-weather-view PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

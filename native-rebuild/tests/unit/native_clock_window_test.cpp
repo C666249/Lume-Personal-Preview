@@ -80,6 +80,80 @@ void CALLBACK MissingQuitWatchdog(HWND,UINT,UINT_PTR timer,DWORD) {
 
 void Check(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 namespace {
+unsigned PumpClockTicks(HWND window, DWORD duration) {
+    const auto end=GetTickCount64()+duration;
+    unsigned ticks=0;
+    do {
+        MSG message{};
+        while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)) {
+            if(message.hwnd==window && message.message==WM_TIMER && message.wParam==1) ++ticks;
+            TranslateMessage(&message); DispatchMessageW(&message);
+        }
+        Sleep(5);
+    } while(GetTickCount64()<end);
+    return ticks;
+}
+void DigitalClockRegression() {
+    using namespace lume;
+    using namespace lume::platform::windows;
+    ClockRenderer renderer;
+    SYSTEMTIME time{2026,11,4,26,19,10,58,0};
+    for(const auto style:{clock::Style::Simple,clock::Style::LargeDate}) {
+        ClockBitmap first,second;
+        Check(renderer.Render(style,clock::Appearance{},time,96,first),"digital clock renders HH:mm:ss");
+        WriteBitmap(first,clock::StyleName(style));
+        for(auto pixel:first.pixels) {
+            const auto alpha=pixel>>24;
+            Check(((pixel>>16)&255)==alpha && ((pixel>>8)&255)==alpha && (pixel&255)==alpha,
+                  "new clock styles default to white on transparent pixels");
+        }
+        auto next=time; next.wSecond=59;
+        Check(renderer.Render(style,clock::Appearance{},next,96,second),"next second renders");
+        Check(first.width==second.width && first.height==second.height && first.pixels!=second.pixels,
+              "seconds change without moving or resizing the clock");
+        Check(first.width==320 && first.height==152,"text styles are the 320x152 strip at 100%");
+        // The block is placed by reference digits, so a passing second leaves
+        // the hours and minutes (the left half) exactly where they were.
+        for(unsigned y=0;y<first.height;++y) for(unsigned x=0;x<first.width/2;++x)
+            Check(first.pixels[y*first.width+x]==second.pixels[y*first.width+x],"second tick leaves hours and minutes unchanged");
+        for(const unsigned dpi:{96u,120u,144u,192u}) for(const int scale:{50,100,170,300}) {
+            clock::Appearance appearance; appearance.scale=scale; appearance.customColor=true;
+            appearance.color=0xa0c4ff; appearance.alpha=128;
+            next.wHour=23; next.wMinute=59; next.wSecond=59;
+            Check(renderer.Render(style,appearance,next,dpi,first),"scaled tinted digital clock renders");
+            unsigned ink=0;
+            for(unsigned y=0;y<first.height;++y) for(unsigned x=0;x<first.width;++x) {
+                const auto pixel=first.pixels[y*first.width+x]; const auto alpha=pixel>>24;
+                if(alpha) {
+                    ++ink;
+                    Check(alpha<=128 && (pixel&255)>=((pixel>>8)&255) && ((pixel>>8)&255)>=((pixel>>16)&255),
+                          "digital clock honors tint and opacity");
+                    Check(x>0 && y>0 && x+1<first.width && y+1<first.height,"no glyph is clipped at the surface boundary");
+                }
+            }
+            Check(ink>100,"scaled digits remain visible");
+            next.wHour=0; next.wMinute=0; next.wSecond=0;
+            Check(renderer.Render(style,appearance,next,dpi,second) && first.width==second.width &&
+                first.height==second.height && first.pixels!=second.pixels,"midnight rolls over with fixed geometry");
+        }
+    }
+    NativeClockWindow window(GetModuleHandleW(nullptr),[](clock::Action){});
+    Check(window.Configure(clock::Style::Welfare,{}) && window.Start(),"start existing minute clock");
+    Check(window.Configure(clock::Style::Simple,{}),"switch running minute clock to style four");
+    Check(PumpClockTicks(window.Handle(),1200)>=1,"style four re-arms a running minute timer for seconds");
+    window.Suspend();
+    Check(window.Configure(clock::Style::LargeDate,{}) && PumpClockTicks(window.Handle(),1100)==0,
+          "style switch while suspended does not start a timer");
+    window.Resume();
+    Check(PumpClockTicks(window.Handle(),1200)>=1,"style five resumes with second updates");
+    for(const auto style:{clock::Style::Simple,clock::Style::LargeDate}) {
+        Check(window.Configure(style,{}),"new date style configures on the same window");
+        Check(PumpClockTicks(window.Handle(),1200)>=1,"new date styles update every second");
+    }
+    Check(window.Configure(clock::Style::Mond,{}),"return to minute clock");
+    Check(PumpClockTicks(window.Handle(),1200)<=1,"existing clock returns to minute cadence");
+    window.Stop();
+}
 void PumpSnapMessages() {
     MSG message{};
     while(PeekMessageW(&message,nullptr,lume::platform::windows::widget_snap::Message,
@@ -97,7 +171,7 @@ int SnapRegression(unsigned scenario) {
         if(action.type==clock::ActionType::Position)++positionActions;
     });
     Check(clockWindow.Configure(clock::Style::Welfare,appearance)&&clockWindow.Start(),"clock snap regression source starts");
-    calendar::Preferences preferences;preferences.enabled=true;preferences.material=calendar::Material::FrostedGlass;
+    calendar::Preferences preferences;preferences.enabled=true;preferences.ActiveAppearance().material=calendar::Material::FrostedGlass;
     preferences.Active()->hasPosition=true;preferences.Active()->x=800;preferences.Active()->y=160;
     NativeCalendarWindow calendarWindow(GetModuleHandleW(nullptr),[](calendar::Action){},[]{});
     Check(calendarWindow.Configure(preferences)&&calendarWindow.Start(),"clock snap regression peer starts");
@@ -182,6 +256,8 @@ int RunTests(int argc,char** argv) {
         return SnapRegression(std::strcmp(argv[1],"--snap-calendar-dedup")==0?2u:
             std::strcmp(argv[1],"--snap-handoff")==0?1u:0u);
     Check(argc==1,"Usage: lume-native-clock-window-test [--snap-lock|--snap-handoff|--snap-calendar-dedup|--close-only]");
+    Stage("digital styles and second refresh");
+    DigitalClockRegression();
     Stage("snap regressions");
     Check(SnapRegression(0)==0&&SnapRegression(1)==0&&SnapRegression(2)==0,"clock snap lock, handoff and calendar dedup regressions");
     Stage("rendering and bounds");
@@ -237,7 +313,7 @@ int RunTests(int argc,char** argv) {
     Check((ex & WS_EX_LAYERED) && (ex & WS_EX_TOOLWINDOW) && (ex & WS_EX_NOACTIVATE), "desktop window styles");
     Check(!(ex & WS_EX_TOPMOST), "clock is not always on top");
     Check(widget_snap::Compatible(window.Handle()),"clock advertises generic snap protocol");
-    calendar::Preferences calendarPrefs;calendarPrefs.enabled=true;calendarPrefs.material=calendar::Material::FrostedGlass;
+    calendar::Preferences calendarPrefs;calendarPrefs.enabled=true;calendarPrefs.ActiveAppearance().material=calendar::Material::FrostedGlass;
     NativeCalendarWindow calendarWindow(GetModuleHandleW(nullptr),[](calendar::Action){},[]{});
     Check(calendarWindow.Configure(calendarPrefs)&&calendarWindow.Start(),"owned calendar neighbor starts");
     SendMessageW(window.Handle(),widget_snap::Message,widget_snap::Left,reinterpret_cast<LPARAM>(calendarWindow.Handle()));
@@ -260,8 +336,8 @@ int RunTests(int argc,char** argv) {
     RECT movingClock{calendarBounds.left-(clockBounds.right-clockBounds.left)-7,calendarBounds.top,
                      calendarBounds.left-7,calendarBounds.top+(clockBounds.bottom-clockBounds.top)};
     SendMessageW(window.Handle(),WM_MOVING,0,reinterpret_cast<LPARAM>(&movingClock));
-    Check(movingClock.right==calendarBounds.left-8&&movingClock.top==calendarBounds.top,
-          "clock actively snaps toward another widget using the shared physical pixel policy");
+    Check(movingClock.right==calendarBounds.left-static_cast<LONG>(lume::widget::SnapSpacing(GetDpiForWindow(window.Handle())))&&movingClock.top==calendarBounds.top,
+          "clock actively snaps toward another widget at the shared spacing");
     while(PeekMessageW(&snapMessage,nullptr,0,0,PM_REMOVE)){TranslateMessage(&snapMessage);DispatchMessageW(&snapMessage);}
     Check(GetPropW(window.Handle(),widget_snap::ActiveEdges)&&GetPropW(calendarWindow.Handle(),widget_snap::ActiveEdges),
           "active clock movement highlights both aligned widgets");

@@ -16,12 +16,12 @@ int main(){
     Utc utc;CalendarTodoView tasks;todo::RepositorySnapshot s;s.writable=true;s.scope={"local",1};
     const char* titles[]={u8"项目例会",u8"设计评审",u8"整理日程",u8"完成记录",u8"明日计划"};
     for(int i=0;i<5;++i){todo::TaskView t;t.id=std::to_string(i);t.title=titles[i];t.day=calendar::Date{2026,9,25};t.completed=i==3;t.color=static_cast<todo::Color>(i+1);t.schedule=todo::Schedule{At(2026,9,25,9+i),At(2026,9,25,10+i)};if(i==1)t.notes=u8"保留原版布局与交互";s.tasks.push_back(t);}tasks.Update(s);
-    calendar::Preferences prefs;prefs.material=calendar::Material::FrostedGlass;calendar::CalendarModel model({2026,9,25});CalendarRenderer renderer;
+    calendar::Preferences prefs;calendar::CalendarModel model({2026,9,25});CalendarRenderer renderer;
     CalendarRenderState state;state.agendaOpen=true;state.todoAvailable=true;state.todos=&tasks;state.time=&utc;state.now=At(2026,9,25,12);
     std::filesystem::path output;if(const auto path=std::getenv("LUME_CALENDAR_TODO_PROBE_OUTPUT")){output=path;std::filesystem::create_directories(output);}
     std::ofstream json;if(!output.empty())json.open(output/"native-agenda-layout.json");if(json)json<<"[";bool first=true;
     for(auto theme:{calendar::Theme::Spacious,calendar::Theme::Split})for(auto size:{std::pair<int,int>{820,500},{600,420},{480,390},{440,400},{380,390},{320,320},{1440,720}}){
-        prefs.theme=theme;model.SetTheme(theme);prefs.Active()->width=size.first;prefs.Active()->height=size.second;
+        prefs.theme=theme;model.SetTheme(theme);prefs.ActiveAppearance().material=calendar::Material::FrostedGlass;prefs.Active()->width=size.first;prefs.Active()->height=size.second;
         CalendarBitmap bitmap;CalendarLayout layout;CalendarAgendaLayout agenda;
         Expect(renderer.Render(prefs,model,96,bitmap,state,&layout,&agenda),"render agenda and lunar");
         const auto button=layout.previous;
@@ -58,7 +58,7 @@ int main(){
             for(unsigned x=static_cast<unsigned>(std::floor(r.x*dpi/96));x<static_cast<unsigned>(std::ceil(r.Right()*dpi/96));++x){
                 const auto pixel=bitmap.pixels[static_cast<std::size_t>(y)*bitmap.width+x];
                 const auto red=(pixel>>16)&255,green=(pixel>>8)&255,blue=pixel&255;
-                if((pixel>>24)<20||green<=red*1.35f||blue<=red||green<=blue*1.1f)continue;
+                if((pixel>>24)<20||red<150||green<150||blue<150)continue;  // The label is drawn in the light text colour.
                 ++labelPixels;
                 const float center=(static_cast<float>(x)+.5f)*96/dpi;
                 if(center<r.x+1||center>r.Right()-1)++clippedEdgePixels;
@@ -101,7 +101,7 @@ int main(){
             t.schedule=todo::Schedule{At(2026,9,extra.first,15),At(2026,9,extra.first,16)};board.tasks.push_back(t);}
         CalendarTodoView view;view.Update(board);
         auto boardState=state;boardState.agendaOpen=false;boardState.todos=&view;
-        prefs.theme=calendar::Theme::Todo;model.SetTheme(prefs.theme);prefs.material=calendar::Material::Solid;
+        prefs.theme=calendar::Theme::Todo;model.SetTheme(prefs.theme);prefs.ActiveAppearance().material=calendar::Material::Solid;
         for(auto size:{std::pair<int,int>{820,500},{600,420},{480,390},{320,320},{1440,720}}){
             prefs.Active()->width=size.first;prefs.Active()->height=size.second;
             CalendarBitmap bitmap;CalendarLayout layout;CalendarAgendaLayout agenda;
@@ -146,12 +146,12 @@ int main(){
             }
             if(!output.empty())Save(bitmap,output/("todo-"+std::string(calendar::BoardViewName(mode))+"-"+std::to_string(size.first)+"x"+std::to_string(size.second)+".bmp"));
         }
-        {   prefs.boardView=calendar::BoardView::All;prefs.panelColor={0x3d5a80,255};prefs.Active()->width=820;prefs.Active()->height=500;
+        {   prefs.boardView=calendar::BoardView::All;prefs.ActiveAppearance().panelColor={0x3d5a80,255};prefs.Active()->width=820;prefs.Active()->height=500;
             CalendarBitmap bitmap;Expect(renderer.Render(prefs,model,96,bitmap,boardState),"render panel colour");
             const auto p=bitmap.pixels[static_cast<std::size_t>(488)*bitmap.width+410];
             Expect(((p>>16)&255)==0x3d&&(p&255)==0x80,"solid material uses the chosen panel colour");
-            prefs.panelColor={0x2c2c2e,255};}
-        prefs.boardView=calendar::BoardView::All;prefs.material=calendar::Material::FrostedGlass;
+            prefs.ActiveAppearance().panelColor={0x2c2c2e,255};}
+        prefs.boardView=calendar::BoardView::All;
         prefs.theme=calendar::Theme::Split;model.SetTheme(prefs.theme);
     }
     CalendarPickerRenderState picker;picker.selected={2026,9,25};picker.today=picker.selected;

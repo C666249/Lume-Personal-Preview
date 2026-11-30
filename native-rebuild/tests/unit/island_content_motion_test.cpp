@@ -49,13 +49,13 @@ void SaveFrames(const std::vector<RecordedFrame>& frames,IslandShape shape,const
             <<'\t'<<width<<'\t'<<height<<'\n';
     }
 }
-Pixels CompareContent(const WidgetBitmap& actual,const RECT& position,const WidgetBitmap& reference,const RECT& settled,int margin){
+Pixels CompareContent(const WidgetBitmap& actual,const RECT& position,const WidgetBitmap& reference,const RECT& settled,int margin,int contentTop){
     RECT region{};IntersectRect(&region,&position,&settled);
     // Exclude the changing rounded shell, its outline and bottom clipping. The
     // remaining pixels are actual native card graphics and text, in screen
     // coordinates rather than matching a helper's layout calculation.
     region.left+=margin;region.right-=margin;
-    region.top+=margin;region.bottom-=margin;
+    region.top=std::max(region.top+margin,settled.top+contentTop);region.bottom-=margin;
     Pixels result;
     for(LONG y=region.top;y<region.bottom;++y)for(LONG x=region.left;x<region.right;++x){
         const auto a=actual.pixels[static_cast<std::size_t>(y-position.top)*actual.width+static_cast<unsigned>(x-position.left)];
@@ -115,7 +115,7 @@ void Scenario(IslandShape shape){
             // exactly one. Width continues its independent spring/bounce.
             if(current.bottom-current.top<=settled.bottom-settled.top+1)continue;
             const auto frame=window.Frame();
-            const auto pixels=CompareContent(frame,current,reference,settled,Px(window.Handle(),30));
+            const auto pixels=CompareContent(frame,current,reference,settled,Px(window.Handle(),30),Px(window.Handle(),30));
             Check(pixels.tested>1000,"actual card text and graphics are sampled during the bounce");
             worstDifferent=std::max(worstDifferent,pixels.different);
             if(std::abs((current.right-current.left)-(settled.right-settled.left))>3)++changingWidth;
@@ -155,8 +155,8 @@ bool AlmanacOpenScenario(IslandBounce bounce){
     const auto pixel=[&](float dip){return static_cast<int>(std::lround(dip*canvasDpi/96.f));};
     // The screenshot's clock/music/calendar/system row, sampled only inside
     // the stationary calendar so real clock/performance updates are excluded.
-    const RECT area{settled.left+pixel(494),settled.top+pixel(46),
-                    settled.left+pixel(686),settled.top+pixel(186)};
+    const RECT area{settled.left+pixel(494),settled.top+pixel(56),
+                    settled.left+pixel(686),settled.top+pixel(196)};
     window.Expand(false);window.Settle();
     std::vector<RecordedFrame> recorded;
     const bool record=GetEnvironmentVariableW(L"LUME_ISLAND_CONTENT_FRAMES",nullptr,0)!=0;
