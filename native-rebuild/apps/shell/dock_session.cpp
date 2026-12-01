@@ -441,6 +441,7 @@ struct DockSession::Impl {
         value.animation = false;
         value.animateRestore = value.animateLaunch = value.animateClose = true;
         value.animationDuration = dock::DefaultAnimationDurationMs;
+        value.animationEffect = "genie";
         value.showStartMenu = true;
         value.launchpadEnabled = true;
         value.edge = dock::Edge::Bottom;
@@ -472,7 +473,7 @@ struct DockSession::Impl {
             {"material", prefs.transparent ? "none" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
             {"animation",prefs.animation},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
-            {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration}, {"iconScale", prefs.iconScale},
+            {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration},{"animationEffect",prefs.animationEffect}, {"iconScale", prefs.iconScale},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
@@ -777,6 +778,10 @@ struct DockSession::Impl {
         motion.enabled = value.enabled && value.animation && !gameIdle;
         motion.dockOnly = true;
         motion.durationMs = value.animationDuration;
+        motion.effect = value.animationEffect=="spring" ? minimize_animation::Effect::Spring :
+            value.animationEffect=="flip" ? minimize_animation::Effect::Flip :
+            value.animationEffect=="fold" ? minimize_animation::Effect::Fold :
+            value.animationEffect=="fade" ? minimize_animation::Effect::Fade : minimize_animation::Effect::Genie;
         motion.restore = value.animateRestore;
         motion.launch = value.animateLaunch;
         motion.close = value.animateClose;
@@ -1348,6 +1353,11 @@ struct DockSession::Impl {
             case PageCommand::DockReflectionOff: next.reflection = false; break;
             case PageCommand::DockAnimationOn: next.animation = true; break;
             case PageCommand::DockAnimationOff: next.animation = false; break;
+            case PageCommand::DockEffectGenie: next.animationEffect = "genie"; break;
+            case PageCommand::DockEffectSpring: next.animationEffect = "spring"; break;
+            case PageCommand::DockEffectFlip: next.animationEffect = "flip"; break;
+            case PageCommand::DockEffectFold: next.animationEffect = "fold"; break;
+            case PageCommand::DockEffectFade: next.animationEffect = "fade"; break;
             case PageCommand::DockAnimateRestoreOn: next.animateRestore = true; break;
             case PageCommand::DockAnimateRestoreOff: next.animateRestore = false; break;
             case PageCommand::DockAnimateLaunchOn: next.animateLaunch = true; break;
@@ -1409,6 +1419,29 @@ HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
+std::vector<dock::Entry> DockSession::ApplicationEntries(const std::string& collection) const {
+    if(impl_->stopped)return {};
+    if(!collection.empty()){
+        const auto* group=dock::FindCollection(impl_->prefs,collection);
+        return group?dock::CollectionItems(*group,impl_->pathKey):std::vector<dock::Entry>{};
+    }
+    auto entries=dock::LaunchpadItems(dock_sources::DesktopPaths(),impl_->prefs.added,impl_->prefs.order,
+        impl_->pathKey,impl_->searchKey,impl_->prefs.collections,impl_->prefs.removed);
+    std::set<std::string> programs;
+    for(const auto& entry:entries)if(!entry.collection)programs.insert(impl_->pathKey(dock_sources::ShortcutTarget(entry.path)));
+    for(const auto& app:dock_sources::RunningApps()){
+        if(app.executable.empty()||!programs.insert(impl_->pathKey(app.executable)).second)continue;
+        entries.push_back({app.executable,app.name});
+    }
+    return entries;
+}
+bool DockSession::OpenApplication(const dock::Entry& entry) {
+    if(impl_->stopped||impl_->options.verification||entry.collection||entry.path.empty())return false;
+    const auto target=dock_sources::ShortcutTarget(entry.path);
+    const auto windows=dock_sources::ProgramWindowsFor(target);
+    if(!windows.empty())return dock_sources::FocusWindow(windows.front().handle);
+    return OpenOrganizerTarget(OrganizerWide(entry.path));
+}
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }
 void DockSession::Shutdown() { impl_->Shutdown(); }
 }  // namespace lume::shell

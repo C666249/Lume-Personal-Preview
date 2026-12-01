@@ -137,6 +137,8 @@ struct PhysicalCoordinates {
     DPI_AWARENESS_CONTEXT previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     ~PhysicalCoordinates() { if (previous) SetThreadDpiAwarenessContext(previous); }
 };
+struct Animation;
+bool OwnsAnimation(HWND,const Animation*);
 struct Animation {
     std::shared_ptr<Connection> link;
     Preferences settings;
@@ -181,7 +183,7 @@ struct Animation {
         }
     }
     void RestoreWindow() {
-        if (!IsWindow(target) || GetPropW(target,OwnedProperty)!=reinterpret_cast<HANDLE>(this)) return;
+        if (!IsWindow(target) || !OwnsAnimation(target,this)) return;
         DWORD pid=0; GetWindowThreadProcessId(target,&pid);
         if (pid!=GetCurrentProcessId()) return;
         if (ownsCloak) {
@@ -203,6 +205,14 @@ struct Animation {
 };
 std::mutex activeMutex;
 std::map<HWND,std::shared_ptr<Animation>> active;
+bool OwnsAnimation(HWND window,const Animation* animation) {
+    std::lock_guard<std::mutex> lock(activeMutex);
+    const auto found=active.find(window);
+    // The in-process registration owns cleanup. A window property is only an
+    // external visibility hint and can be absent during cleanup.
+    if (found!=active.end()) return found->second.get()==animation;
+    return GetPropW(window,OwnedProperty)==reinterpret_cast<HANDLE>(const_cast<Animation*>(animation));
+}
 std::set<HWND> seen;
 struct Registration {
     std::shared_ptr<Animation> animation;
@@ -774,10 +784,16 @@ DWORD WINAPI Worker(void* value) {
     {
         std::lock_guard<std::mutex> lock(activeMutex);
         const auto found=active.find(a->target);
-        if (found!=active.end() && found->second.get()==a.get()) active.erase(found);
+        if (found!=active.end() && found->second.get()==a.get()) {
+            if (GetPropW(a->target,OwnedProperty)==reinterpret_cast<HANDLE>(a.get())) RemovePropW(a->target,OwnedProperty);
+            active.erase(found);
+        }
     }
-    InterlockedDecrement(&a->link->lease->workers);
+    auto link=a->link;
     a.reset();
+    // A zero worker count must include the final window/bitmap cleanup.
+    InterlockedDecrement(&link->lease->workers);
+    link.reset();
     FreeLibraryAndExitThread(module,0);
 }
 // Return true only for a successfully started deferred minimize: CBT then

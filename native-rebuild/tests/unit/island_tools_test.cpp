@@ -269,7 +269,7 @@ void Scenario(){
         Click(owner,54,14);island.Settle();
         Check(island.Page()==IslandPage::Files,"remaining file navigation moves into the hidden clipboard slot");
         WheelAt(owner,-WHEEL_DELTA,180,14);island.Settle();
-        Check(island.Page()==IslandPage::Music,"wheel navigation skips disabled clipboard");
+        Check(island.Page()==IslandPage::Applications,"wheel navigation skips disabled clipboard and reaches the application panel");
         tools->ApplyPreferences(false,false,20);island.RefreshTools();island.Settle();
         Check(dropTargets.find(owner)==dropTargets.end(),"disabled stash revokes OLE drop registration");
         Click(owner,54,14);WheelAt(owner,-WHEEL_DELTA,180,14);island.Settle();
@@ -285,7 +285,7 @@ void Scenario(){
         Check(island.Page()==IslandPage::Clipboard&&island.Expanded(),"top navigation opens the clipboard page");
         Save(island,L"clipboard-empty.png");
         for(int cycle=0;cycle<2;++cycle){
-            for(const auto expected:{IslandPage::Files,IslandPage::Music,IslandPage::Clipboard}){
+            for(const auto expected:{IslandPage::Files,IslandPage::Applications,IslandPage::Music,IslandPage::Clipboard}){
                 WheelAt(owner,-WHEEL_DELTA,180,14);island.Settle();
                 Check(island.Page()==expected,"top-bar wheel cycles through every panel without stopping at clipboard");
             }
@@ -293,7 +293,7 @@ void Scenario(){
         WheelAt(owner,-WHEEL_DELTA,70,80);island.Settle();
         Check(island.Page()==IslandPage::Files,"an empty clipboard body passes its wheel gesture to panel navigation");
         WheelAt(owner,-WHEEL_DELTA,70,80);island.Settle();
-        Check(island.Page()==IslandPage::Music,"an empty file tray also advances to the next panel");
+        Check(island.Page()==IslandPage::Applications,"an empty file tray advances to the fourth application panel");
         WheelAt(owner,WHEEL_DELTA,180,14);island.Settle();
         Check(island.Page()==IslandPage::Files,"reverse wheel navigation wraps back to the file tray");
         WheelAt(owner,WHEEL_DELTA,180,14);island.Settle();
@@ -367,7 +367,7 @@ void Scenario(){
         Check(island.Page()==IslandPage::Music&&tools->files==retainedFiles,"disabling the active stash returns home and preserves staged files");
         tools->ApplyPreferences(true,true,20);island.RefreshTools();Click(owner,82,14);island.Settle();
         WheelAt(owner,-WHEEL_DELTA,180,14);island.Settle();
-        Check(island.Page()==IslandPage::Music,"top-bar navigation bypasses overflowing staged files");
+        Check(island.Page()==IslandPage::Applications,"top-bar navigation bypasses overflowing staged files and reaches applications");
         WheelAt(owner,WHEEL_DELTA,180,14);island.Settle();
         Click(owner,54,65);Pump(20);
         Check(openedPath==files.front(),"clicking a staged file opens its original path through the Shell host port");
@@ -422,7 +422,7 @@ void Scenario(){
         Check(island.Frame().pixels!=arrivalStart,"new file icons animate into their actual native positions");
         Pump(400);island.Settle();Save(island,L"files-ready.png");
         WheelAt(owner,-WHEEL_DELTA,70,80);island.Settle();
-        Check(island.Page()==IslandPage::Music,"a short file tray advances panels from the body like a short clipboard");
+        Check(island.Page()==IslandPage::Applications,"a short file tray advances to applications from the body");
         WheelAt(owner,WHEEL_DELTA,180,14);island.Settle();
         // The small cross removes exactly one reference and keeps its source.
         Click(owner,85,40);island.Settle();

@@ -4,6 +4,8 @@
 
 namespace lume::minimize_animation {
 enum class Engine { Modern, Classic };
+enum class Effect { Genie, Spring, Flip, Fold, Fade };
+inline constexpr bool ValidEffect(Effect effect) noexcept { return effect >= Effect::Genie && effect <= Effect::Fade; }
 struct Preferences {
     bool enabled = false;
     int durationMs = 450;
@@ -15,6 +17,7 @@ struct Preferences {
     Engine engine = Engine::Modern;
     // Dock-owned runtime options are persisted with the Dock preferences.
     bool dockOnly = false, close = false;
+    Effect effect = Effect::Genie;
 };
 bool operator==(const Preferences&, const Preferences&) noexcept;
 inline bool operator!=(const Preferences& a, const Preferences& b) noexcept { return !(a == b); }

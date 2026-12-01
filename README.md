@@ -1,5 +1,11 @@
 # Lume Desktop
 
+**社区修改版 V4。** 新增弹性缩放、卡片翻转、折叠收起、柔和缩放，保留神灯动画、剪贴板悬停详情、微信通知和灵动岛第四个应用页面。
+
+**[下载本修改版 Windows x64 安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [功能与升级说明](DOCK-ANIMATIONS-V4.md) · [验证范围](docs/verification-v4.md)
+
+本仓库由原项目修改而来，并非官方发布。下方原始项目介绍和官方来源保留。
+
 这是 Lume Windows 桌面客户端（壁纸、桌面组件、任务栏、Dock、灵动岛、音乐等）的源码。
 本次导出的版本和源码提交写在 [`SOURCE-REVISION.txt`](SOURCE-REVISION.txt)。
 源码同步与官网安装包发布分别进行；同版本号也可能包含后续修复，请用源码提交号区分快照。
@@ -76,3 +82,6 @@ AGPL-3.0 第 7 条允许保留商标条款：本授权不包括使用 “Lume”
 ## 构建
 
 见 [`BUILDING.md`](BUILDING.md)。
+
+
+个人修改版说明见 [Lume 1.1.5 灵动岛剪贴板预览 V1](CLIPBOARD-PREVIEW-V1.md)。

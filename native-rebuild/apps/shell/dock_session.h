@@ -46,6 +46,9 @@ public:
     void SetGameIdle(bool idle);
     // Opens or closes the launchpad; false when the Dock is not running.
     bool ToggleLaunchpad();
+    // Shared inventory for the island's application page, independent of Dock visibility.
+    std::vector<dock::Entry> ApplicationEntries(const std::string& collection = {}) const;
+    bool OpenApplication(const dock::Entry&);
     const dock::Preferences& Snapshot() const;
     void Shutdown();
 private:

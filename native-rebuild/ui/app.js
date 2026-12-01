@@ -29,7 +29,7 @@ import {
 } from "./pages.js";
 import {updateClockPreview} from './clock.js';
 import {mountRadialShortcut} from './radial.js';
-import {mountDockSummonShortcut,syncDockControls} from './dock.js';
+import {mountDockSummonShortcut,syncDockControls,dockAnimationEffects} from './dock.js';
 import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
 import {createComponentSettingsController} from './component-settings.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
@@ -947,6 +947,12 @@ content.addEventListener("submit", (event) => {
   else if (query) dispatch({ type: "navigate", view: "search", query });
 });
 content.addEventListener("change", (event) => {
+  if(event.target.id==='dock-animation-effect'){
+    const effect=event.target.value;
+    if(event.target.disabled||!dockAnimationEffects.includes(effect)){syncDockControls(content,state);return;}
+    if(effect!==(state.dock.animationEffect??'genie'))request('dock','animationEffect',effect);
+    return;
+  }
   if(event.target.id==='dock-edge'){
     const edge=event.target.value;
     if(event.target.disabled||!['top','bottom','left','right'].includes(edge)){syncDockControls(content,state);return;}

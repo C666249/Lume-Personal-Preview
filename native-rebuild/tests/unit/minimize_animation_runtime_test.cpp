@@ -5,6 +5,7 @@
 #include <psapi.h>
 #include "platform/windows/dock/dock_animation_targets.h"
 #include "platform/windows/minimize_animation/dock_genie_packet.h"
+#include "platform/windows/lume_window_ids.h"
 #include <chrono>
 #include <vector>
 #include <algorithm>
@@ -412,6 +413,8 @@ Outline FixtureOutline(RECT bounds) {
             neck/shoulder,deviation/shoulder,true};
 }
 LRESULT CALLBACK Fixture(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_WINDOWPOSCHANGED && IsIconic(hwnd) && GetPropW(hwnd,L"Lume.Fixture.DropAnimationMarker"))
+        RemovePropW(hwnd,lume::window_ids::AnimationOwnerProperty);
     if (msg==WM_WINDOWPOSCHANGED && (reinterpret_cast<WINDOWPOS*>(l)->flags&SWP_SHOWWINDOW) &&
         !GetPropW(hwnd,FirstShowCloaked)) {
         DWORD cloak=0;
@@ -438,6 +441,7 @@ LRESULT CALLBACK Fixture(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     }
     if (msg==Action) {
         switch (w) {
+            case 16: SetPropW(hwnd,L"Lume.Fixture.DropAnimationMarker",LongToHandle(1));break;
             case 0: ShowWindow(hwnd,SW_MINIMIZE);break;
             case 1: DefWindowProcW(hwnd,WM_SYSCOMMAND,SC_MINIMIZE,0);break;
             case 2: CloseWindow(hwnd);break;
@@ -535,7 +539,8 @@ int wmain(int argc,wchar_t** argv) {
     if (argc==3 && std::wstring(argv[1])==L"--child") return Child(argv[2]);
     const bool ownerMode=argc>=2 && std::wstring(argv[1])==L"--owner";
     Check(!ownerMode || argc>=4,"owner requires fixture thread and process IDs");
-    const bool dockMode=argc>=2 && std::wstring(argv[1])==L"--dock";
+    const bool effectsMode=argc>=2 && std::wstring(argv[1])==L"--dock-effects";
+    const bool dockMode=effectsMode || (argc>=2 && std::wstring(argv[1])==L"--dock");
     const auto payloadDirectory=PayloadDirectory(argc,argv,ownerMode ? 4 : dockMode ? 2 : 1);
     if (ownerMode) {
         MinimizeAnimationScope scope;
@@ -681,6 +686,28 @@ int wmain(int argc,wchar_t** argv) {
             }
         };
         const auto clickProgram = dock_slots::ProgramKey(executable.wstring());
+        if(effectsMode){
+            Check(SendMessageTimeoutW(target,Action,16,0,SMTO_ABORTIFHUNG,250,nullptr)!=0,
+                  "simulate an absent visibility hint during minimize cleanup");
+            for(const auto effect:{lume::minimize_animation::Effect::Genie,lume::minimize_animation::Effect::Spring,
+                                  lume::minimize_animation::Effect::Flip,lume::minimize_animation::Effect::Fold,
+                                  lume::minimize_animation::Effect::Fade}){
+                settings.effect=effect;
+                Check(runtime.Configure(settings),"configure effect on the running Host");
+                Check(Read(shared->effect)==static_cast<LONG>(effect),"effect crosses process boundary");
+                play(0,"selected-effect minimize");
+                Check(IsIconic(target),"selected effect reaches minimized state");
+                Check(publisher.RecordClick(clickProgram,0,anchor),"record Dock click for selected-effect restore");
+                play(13,"selected-effect Dock restore");
+                Check(!IsIconic(target),"selected effect restores the real window");
+                DWORD cloak=99;
+                Check(SUCCEEDED(DwmGetWindowAttribute(target,DWMWA_CLOAKED,&cloak,sizeof(cloak))) &&
+                      !(cloak&DWM_CLOAKED_APP),"restore releases the owned cloak even when its property was removed");
+            }
+            UnmapViewOfFile(shared);CloseHandle(mapping);
+            Check(runtime.Stop(),"effects Host exits cleanly");
+            DestroyWindow(icon);CloseHandle(pi.hProcess);return 0;
+        }
         const auto beforeFocus = Read(shared->dockCompleted);
         Check(publisher.RecordClick(clickProgram, 0, anchor),"record visible Dock click for inactive window");
         SendMessageW(target,Action,12,0);

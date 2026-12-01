@@ -151,6 +151,7 @@ enum class PageCommand {
     IslandCalendarDefault, IslandCalendarChineseAlmanac,
     DockRunningIcons, DockRunningPreviews,
     DockAnimationOn, DockAnimationOff,
+    DockEffectGenie, DockEffectSpring, DockEffectFlip, DockEffectFold, DockEffectFade,
     DockAnimateRestoreOn, DockAnimateRestoreOff,
     DockAnimateLaunchOn, DockAnimateLaunchOff,
     DockAnimateCloseOn, DockAnimateCloseOff,

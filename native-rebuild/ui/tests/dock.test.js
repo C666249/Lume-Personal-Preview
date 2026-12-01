@@ -12,6 +12,25 @@ const snapshot=(fields={})=>({version:1,type:'dock-state',enabled:false,running:
   position:50,bottomOffset:0,iconSpacing:10,
   pinned:0,added:0,materialStatus:'inactive',loadStatus:'fresh',error:'',result:'snapshot',saved:false,...fields});
 
+test('all five Dock effects validate and survive native state acknowledgements',()=>{
+  const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
+  for(const animationEffect of ['genie','spring','flip','fold','fade']){
+    assert.equal(bridge.send('dock','animationEffect',animationEffect),true);
+    const message=snapshot({animation:true,animationEffect});
+    assert.equal(validDockState(message),true);
+    const state=reduce(initialState(),{type:'host',message});
+    assert.equal(state.dock.animationEffect,animationEffect);
+    const page=dockPage(state,'settings');
+    assert.match(page,new RegExp(`value="${animationEffect}" selected`));
+  }
+  for(const animationEffect of ['unknown',1,null,'spring|true']){
+    assert.equal(validDockState(snapshot({animationEffect})),false);
+    assert.equal(bridge.send('dock','animationEffect',animationEffect),false);
+  }
+  assert.deepEqual(sent,['genie','spring','flip','fold','fade'].map(effect=>'v1|dock|animationEffect|'+effect));
+  assert.equal(reduce(initialState(),{type:'host',message:snapshot()}).dock.animationEffect,'genie');
+});
+
 test('Dock native icon cache fields must not prevent close acknowledgements reaching the settings page',()=>{
   const message=snapshot({missingIcons:0,iconCachePaths:12,loadStatus:'loaded',result:'applied',saved:true});
   assert.equal(validDockState(message),true);assert.equal(validHostMessage(message),true);
@@ -75,7 +94,7 @@ test('dock state reducer tracks saving, results and errors',()=>{
   let state=reduce(initialState(),{type:'request',scope:'dock',key:'enabled',value:true});
   assert.equal(state.dockStatus,'saving');
   state=reduce(state,{type:'host',message:snapshot({enabled:true,running:true,pinned:2,result:'applied',saved:true,loadStatus:'loaded'})});
-  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{screen:1,screenCount:1,enabled:true,running:true,material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,showRunning:true,runningPreview:false,animation:false,animateRestore:true,animateLaunch:true,animateClose:true,animationDuration:400,showStartMenu:true,launchpadEnabled:true,edge:'bottom',systemTray:false,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,iconScale:100,position:50,positionMode:'center',positionOffset:0,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
+  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{screen:1,screenCount:1,enabled:true,running:true,material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,showRunning:true,runningPreview:false,animation:false,animateRestore:true,animateLaunch:true,animateClose:true,animationDuration:400,animationEffect:'genie',showStartMenu:true,launchpadEnabled:true,edge:'bottom',systemTray:false,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,iconScale:100,position:50,positionMode:'center',positionOffset:0,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
   state=reduce(state,{type:'host',message:snapshot({error:'limit'})});
   assert.equal(state.dockStatus,'error');assert.match(dockStatus(state),/上限/);
   assert.equal(reduce(initialState(),{type:'unavailable',scope:'all'}).dockStatus,'unavailable');

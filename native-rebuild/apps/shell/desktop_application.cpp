@@ -319,6 +319,8 @@ struct DesktopApplication::State {
             value.externalSetPlaying=[this](bool playing){systemMedia.SetPlaying(playing);};
         }
         value.openSettings=[this]{Open(ManagerPage::DynamicIsland);};
+        value.applications.entries=[this](const std::string& collection){return exiting?std::vector<lume::dock::Entry>{}:dock.ApplicationEntries(collection);};
+        value.applications.open=[this](const lume::dock::Entry& entry){return !exiting&&dock.OpenApplication(entry);};
         value.editWidget=[this](dynamic_island::ExpandedWidget widget,HWND owner){
             if(widget==dynamic_island::ExpandedWidget::Countdown){OpenIslandCountdownEditor(owner);return;}
             islandSettingsSection=dynamic_island::ExpandedWidgetIds[static_cast<std::size_t>(widget)];

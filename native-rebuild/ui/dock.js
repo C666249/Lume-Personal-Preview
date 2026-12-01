@@ -25,13 +25,16 @@ const rangeControl=(id,label,value,min,max,unit,disabled)=>{
     'dock-position-offset':'positionOffset','dock-launchpad-scale':'launchpadScale','dock-launchpad-icon-scale':'launchpadIconScale'}[id];
   return settingsRange(id,label,Number(value),min,max,unit,disabled,'dock',key);
 };
-const animationOptions=()=>[['animation',t('启用神灯动画','Enable Genie animation'),false],
+export const dockAnimationEffects=['genie','spring','flip','fold','fade'];
+const effectLabels=()=>[t('神灯动画','Genie'),t('弹性缩放','Spring'),t('卡片翻转','Card flip'),t('折叠收起','Fold'),t('柔和缩放','Soft zoom')];
+const animationOptions=()=>[['animation',t('启用窗口动画','Enable window animation'),false],
   ['animateRestore',t('还原与最大化动画','Restore and maximize'),true],
   ['animateLaunch',t('应用打开动画','App opening'),true],['animateClose',t('窗口关闭动画','Window closing'),true]];
 function animationGroup(dock,disabled){
   const row=([key,label,fallback])=>`<div class="setting-row"><label>${label}</label>${toggle(dock[key]??fallback,label,'dock-'+key,disabled||key!=='animation'&&!dock.animation)}</div>`;
   const [master,...options]=animationOptions();
-  return settingsGroup(row(master)+`<div data-dock-animation-options${dock.animation?'':' hidden'}><div class="setting-row">${rangeControl('dock-animation-duration',t('动画时长','Duration'),dock.animationDuration??dockAnimationDurationDefault,50,2000,' ms',disabled||!dock.animation)}</div>${options.map(row).join('')}</div>`,t('动画','Animation'));
+  const effectSelect=`<div class="setting-row"><label for="dock-animation-effect">${t('动画效果','Effect')}</label><select id="dock-animation-effect" ${disabled||!dock.animation?'disabled':''}>${dockAnimationEffects.map((effect,index)=>`<option value="${effect}" ${(dock.animationEffect??'genie')===effect?'selected':''}>${effectLabels()[index]}</option>`).join('')}</select></div>`;
+  return settingsGroup(row(master)+`<div data-dock-animation-options${dock.animation?'':' hidden'}>${effectSelect}<div class="setting-row">${rangeControl('dock-animation-duration',t('动画时长','Duration'),dock.animationDuration??dockAnimationDurationDefault,50,2000,' ms',disabled||!dock.animation)}</div>${options.map(row).join('')}</div>`,t('动画','Animation'));
 }
 const inRange=(value,min,max)=>Number.isInteger(value)&&value>=min&&value<=max;
 
@@ -39,7 +42,7 @@ export function validDockState(message) {
   const keys=['version','type','enabled','running','material','reflection','systemTray',
     'iconScale','position','bottomOffset','iconSpacing','pinned','added',
     'materialStatus','loadStatus','error','result','saved'];
-  const optional=['screen','screenCount','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','animationDuration','showStartMenu','launchpadEnabled','edge','summonEnabled','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
+  const optional=['screen','screenCount','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','animationDuration','animationEffect','showStartMenu','launchpadEnabled','edge','summonEnabled','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
   return !!message&&typeof message==='object'&&!Array.isArray(message)&&
     keys.every(key=>Object.hasOwn(message,key))&&Object.keys(message).every(key=>keys.includes(key)||optional.includes(key))&&
     message.version===1&&message.type==='dock-state'&&
@@ -54,6 +57,7 @@ export function validDockState(message) {
     (message.positionOffset===undefined||inRange(message.positionOffset,0,50))&&
     (!Object.hasOwn(message,'showRunning')||typeof message.showRunning==='boolean')&&
     ['animation','animateRestore','animateLaunch','animateClose'].every(key=>!Object.hasOwn(message,key)||typeof message[key]==='boolean')&&
+    (!Object.hasOwn(message,'animationEffect')||dockAnimationEffects.includes(message.animationEffect))&&
     (!Object.hasOwn(message,'animationDuration')||inRange(message.animationDuration,50,2000))&&
     (!Object.hasOwn(message,'runningPreview')||typeof message.runningPreview==='boolean')&&
     (!Object.hasOwn(message,'launchpadEnabled')||typeof message.launchpadEnabled==='boolean')&&
@@ -310,6 +314,8 @@ export function syncDockControls(root,state) {
       syncSettingsControlBusy(button,disabled||key!=='animation'&&!state.dock.animation);
     });
   }
+  const effectSelect=root.querySelector('#dock-animation-effect');
+  if(effectSelect){effectSelect.value=state.dock.animationEffect??'genie';syncSettingsControlBusy(effectSelect,disabled||!state.dock.animation);}
   syncRange('dock-animation-duration',state.dock.animationDuration??dockAnimationDurationDefault,50,2000,' ms',disabled||!state.dock.animation);
   syncRange('dock-icon-scale',state.dock.iconScale,50,120,'%');
   syncRange('dock-position-offset',state.dock.positionOffset??0,0,50,'%');

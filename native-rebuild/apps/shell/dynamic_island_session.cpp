@@ -134,6 +134,7 @@ struct DynamicIslandSession::Impl {
         tools->onChanged=[this]{ToolsChanged();};
         window.SetToolsData(tools);
         window.SetTodoSource(options.todos);
+        window.SetApplicationSource(options.applications);
         const auto loaded=store.Load(options.preferencesPath);prefs=loaded.value;load=loaded.state;
         prefs.locked = true;
         screens=ReadScreens();
@@ -187,6 +188,7 @@ struct DynamicIslandSession::Impl {
                 if(action!=dynamic_island::Action::Tick)Action(action,mirrorIndex<mirrors.size()?mirrors[mirrorIndex]->Handle():nullptr);
             },options.notificationAllowed,options.editWidget);
             mirror->SetToolsData(tools);
+            mirror->SetApplicationSource(options.applications);
             mirror->SetTodoSource(options.todos);mirrors.push_back(std::move(mirror));
         }
         const auto released=ReleasedDisplay(value);

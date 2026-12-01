@@ -34,6 +34,13 @@ struct IslandClip {
     std::shared_ptr<const WidgetBitmap> thumbnail;
     bool Same(const IslandClip&) const;
 };
+struct IslandClipImagePreview {
+    unsigned width=0, height=0;
+    std::shared_ptr<const WidgetBitmap> bitmap;
+};
+// Reads the original PNG/DIB, preserving its aspect ratio and dimensions.
+// Call on a COM-initialized worker. maxWidth/maxHeight are physical pixels.
+IslandClipImagePreview DecodeIslandClipPreview(const IslandClip&, unsigned maxWidth, unsigned maxHeight);
 enum class IslandClipboardRead { Ready, Busy, Excluded, Unsupported };
 IslandClipboardRead ReadIslandClipboard(HWND,IslandClip&);
 bool WriteIslandClipboard(HWND,const IslandClip&);

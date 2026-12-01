@@ -185,6 +185,39 @@ bool IslandClip::Same(const IslandClip& other) const {
     return hash(*this)==hash(other);
 }
 std::vector<unsigned char> IslandClip::ImageData() const {return image.empty()&&loadImage?loadImage():image;}
+IslandClipImagePreview DecodeIslandClipPreview(const IslandClip& clip, unsigned maxWidth, unsigned maxHeight) {
+    if (clip.kind != IslandClip::Kind::Image || !maxWidth || !maxHeight) return {};
+    const auto bytes = clip.ImageData();
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (!ImageFrame(bytes, clip.imageType, factory, frame)) return {};
+
+    IslandClipImagePreview result;
+    frame->GetSize(&result.width, &result.height);
+    const auto scale = std::min({1.0, static_cast<double>(maxWidth) / result.width,
+                                 static_cast<double>(maxHeight) / result.height});
+    const auto width = std::max(1u, static_cast<unsigned>(result.width * scale));
+    const auto height = std::max(1u, static_cast<unsigned>(result.height * scale));
+    IWICBitmapSource* source = frame.Get();
+    ComPtr<IWICBitmapScaler> scaler;
+    if (width != result.width || height != result.height) {
+        if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
+            FAILED(scaler->Initialize(source, width, height, WICBitmapInterpolationModeFant))) return result;
+        source = scaler.Get();
+    }
+    ComPtr<IWICFormatConverter> converter;
+    if (FAILED(factory->CreateFormatConverter(&converter)) ||
+        FAILED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
+                                     nullptr, 0, WICBitmapPaletteTypeCustom))) return result;
+    auto bitmap = std::make_shared<WidgetBitmap>();
+    bitmap->width = width;
+    bitmap->height = height;
+    bitmap->pixels.resize(static_cast<std::size_t>(width) * height);
+    if (SUCCEEDED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(bitmap->pixels.size() * 4),
+                                        reinterpret_cast<BYTE*>(bitmap->pixels.data()))))
+        result.bitmap = std::move(bitmap);
+    return result;
+}
 IslandClipboardRead ReadIslandClipboard(HWND owner,IslandClip& output){
     ClipboardLease lease;lease.open=OpenClipboard(owner)!=FALSE;if(!lease.open)return IslandClipboardRead::Busy;
     static const UINT exclude=RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");

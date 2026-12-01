@@ -37,12 +37,10 @@ SignedUninstallerDir={#SignedUninstallerDirectory}
 SignToolRetryCount=1
 #endif
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
-AppName=Lume
+AppName=Lume Clipboard and WeChat Preview (Personal Build)
 AppVersion=1.1.5
-AppPublisher=Lume
-AppPublisherURL=https://lumedesktop.com/
-AppSupportURL=https://lumedesktop.com/
-AppUpdatesURL=https://lumedesktop.com/
+AppVerName=Lume 1.1.5 + Dock Animations V4 (Community Build)
+AppPublisher=Lume Personal Build
 DefaultDirName=D:\lume
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
@@ -75,9 +73,9 @@ RestartApplications=no
 LanguageDetectionMethod=uilanguage
 ShowLanguageDialog=yes
 VersionInfoVersion=1.1.5
-VersionInfoCompany=Lume
-VersionInfoDescription=Lume Setup
-VersionInfoProductName=Lume
+VersionInfoCompany=Lume Personal Build
+VersionInfoDescription=Lume Clipboard, WeChat and Applications V3 Setup (Personal Build)
+VersionInfoProductName=Lume Clipboard and WeChat Preview (Personal Build)
 VersionInfoProductVersion=1.1.5
 
 [Languages]

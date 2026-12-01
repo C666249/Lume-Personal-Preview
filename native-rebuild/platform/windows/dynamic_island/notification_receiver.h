@@ -13,6 +13,8 @@
 namespace lume::platform::windows {
 struct NotificationReceiverOptions {
     bool enabled = false, qq = false, wechat = false, preview = false;
+    // Optional desktop instance binding; zero follows the app requesting attention.
+    DWORD wechatProcessId = 0;
 };
 struct NotificationReceiverState {
     // QQ: disabled, package-required, access-required, requesting, denied,
@@ -21,6 +23,8 @@ struct NotificationReceiverState {
     // disabled, starting, listening or error.
     std::string qq = "disabled", wechat = "disabled";
     bool qqRealtime = false;
+    bool wechatPreviewAvailable = false;
+    std::string wechatPreviewStatus = "disabled";
 };
 struct ReceivedIslandNotification {
     std::string source, id;
@@ -29,6 +33,7 @@ struct ReceivedIslandNotification {
 // Exact identities only. Matching a display name, a substring, or a window
 // title could mistake another program for a messaging application.
 bool IsQQNotificationSource(std::wstring_view appUserModelId);
+bool IsWeChatNotificationSource(std::wstring_view appUserModelId);
 bool IsQQExecutablePath(std::wstring_view path);
 bool IsWeChatExecutablePath(std::wstring_view path);
 enum class QQNotificationAccess { Unspecified, Allowed, Denied, Unavailable };

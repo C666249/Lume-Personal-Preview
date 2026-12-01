@@ -60,6 +60,7 @@ struct Probe {
         if(!stored.is_object())return;
         Check(stored.value("animation",false) && !stored.value("animateClose",true) &&
               stored.value("animationDuration",0)==580,"Dock animation settings survive reopening the native WebView");
+        Check(stored.value("animationEffect",std::string{})=="spring","selected effect reaches native settings and survives reopening");
         Check(stored.value("runningPreview",false),"preview style survives hiding and reopening the running section");
         Check(stored.value("enabled",false)&&stored.value("controlCenter",false)&&stored.value("lumeVisible",false)&&
               stored.value("pinned",std::vector<std::string>{})==pinned,
@@ -112,7 +113,7 @@ int main(){
     seed.controlCenter=seed.lumeVisible=true;
     std::string encoded;
     Check(dock::Encode(seed,encoded),"encode isolated Dock preferences");
-    auto legacy=nlohmann::json::parse(encoded);legacy.erase("showRunning");legacy.erase("runningPreview");
+    auto legacy=nlohmann::json::parse(encoded);legacy.erase("showRunning");legacy.erase("runningPreview");legacy.erase("animationEffect");
     {std::ofstream output(probe.preferences,std::ios::binary);output<<legacy.dump();}
     shell::DesktopApplicationOptions options;options.verification=true;
     options.clockPreferencesPath=(root/L"clock.json").u8string();
@@ -135,7 +136,7 @@ int main(){
     options.dock.preferencesPath=probe.preferences.u8string();
     options.onMessage=[&](const auto& text){probe.Message(text);};
     options.readyScript=LR"JS((()=>{
-      let clicked=false,requestedPreview=false,requestedAnimation=false,requestedDuration=false,requestedClose=false;
+      let clicked=false,requestedPreview=false,requestedAnimation=false,requestedDuration=false,requestedClose=false,requestedEffect=false;
       const act=()=>{
         if(clicked)return;
         const section=document.querySelector('[data-settings-scope="dock"]');
@@ -156,6 +157,12 @@ int main(){
             return;
           }
           const close=section.querySelector('[data-action="dock-animateClose"]');
+          const effect=section.querySelector('#dock-animation-effect');
+          if(!effect||effect.disabled)return;
+          if(effect.value!=='spring'){
+            if(!requestedEffect){requestedEffect=true;effect.value='spring';effect.dispatchEvent(new Event('change',{bubbles:true}));}
+            return;
+          }
           if(close.getAttribute('aria-checked')!=='false'){
             if(!requestedClose){requestedClose=true;close.click();}
             return;

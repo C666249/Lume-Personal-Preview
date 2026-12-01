@@ -1,11 +1,17 @@
 param([Parameter(Mandatory=$true)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
-$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$installation=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if(!$installation){throw 'MSVC x64 Build Tools are required for the C++/WinRT material module.'}
-$version=(Get-Content (Join-Path $installation 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
-$msvc=Join-Path $installation "VC/Tools/MSVC/$version"
-$sdk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
+if ($env:LUME_PORTABLE_TOOLCHAIN) {
+  $toolchain=[IO.Path]::GetFullPath($env:LUME_PORTABLE_TOOLCHAIN)
+  $msvc=(Get-ChildItem (Join-Path $toolchain 'VC/Tools/MSVC') -Directory | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).FullName
+  $sdk=Join-Path $toolchain 'Windows Kits/10'
+} else {
+  $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+  $installation=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  if(!$installation){throw 'MSVC x64 Build Tools are required for the C++/WinRT material module.'}
+  $version=(Get-Content (Join-Path $installation 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+  $msvc=Join-Path $installation "VC/Tools/MSVC/$version"
+  $sdk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
+}
 $sdkVersion=(Get-ChildItem (Join-Path $sdk Include) -Directory | Where-Object {Test-Path (Join-Path $_.FullName 'cppwinrt/winrt/Windows.Graphics.Capture.h')} | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).Name
 if(!$sdkVersion){throw 'Windows SDK with C++/WinRT capture headers is required.'}
 $output=[IO.Path]::GetFullPath($OutputDirectory)

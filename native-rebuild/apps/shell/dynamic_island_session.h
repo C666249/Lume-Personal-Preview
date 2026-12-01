@@ -41,6 +41,7 @@ struct DynamicIslandSessionOptions {
     std::function<std::uint64_t()> monotonicMillis;
     // The calendar todo store shared with the calendar and today todo widgets.
     platform::windows::IslandTodoSource todos;
+    platform::windows::IslandApplicationSource applications;
     // Current weather, read on demand from the weather component. The island
     // never fetches, locates or stores weather itself.
     std::function<dynamic_island::Weather()> weather;

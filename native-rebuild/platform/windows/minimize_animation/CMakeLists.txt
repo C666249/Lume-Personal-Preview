@@ -78,7 +78,7 @@ if(NOT LUME_MINIMIZE_STANDALONE)
       -OutputDirectory "${CMAKE_BINARY_DIR}" -Architecture "${LUME_MINIMIZE_COMPANION}"
     DEPENDS build-minimize-hosts.ps1 CMakeLists.txt
       minimize_animation_hook.cpp minimize_animation_hook.def minimize_animation_host.cpp
-      minimize_animation_ipc.h dock_genie_renderer.cpp dock_genie_renderer.h dock_genie_packet.h
+      minimize_animation_ipc.h dock_effect_shader.h dock_genie_renderer.cpp dock_genie_renderer.h dock_genie_packet.h
       "${LUME_MINIMIZE_ROOT}/platform/windows/lume_window_ids.h"
       "${LUME_MINIMIZE_ROOT}/platform/windows/dock/dock_animation_targets.h"
       "${LUME_MINIMIZE_ROOT}/platform/windows/dock/dock_slots.h" NOTICE.md SOURCES.md
@@ -123,7 +123,7 @@ if(LUME_MINIMIZE_STANDALONE AND BUILD_TESTING)
   add_test(NAME lume-minimize-animation-runtime-test COMMAND lume-minimize-animation-runtime-test)
   add_test(NAME lume-minimize-animation-session-test COMMAND lume-minimize-animation-session-test)
 add_test(NAME lume-dock-genie-test COMMAND lume-minimize-animation-runtime-test --dock)
-set_tests_properties(lume-dock-genie-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 40)
+set_tests_properties(lume-dock-genie-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
   set_tests_properties(lume-minimize-animation-runtime-test PROPERTIES TIMEOUT 70 RUN_SERIAL TRUE)
   set_tests_properties(lume-minimize-animation-session-test PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
 endif()

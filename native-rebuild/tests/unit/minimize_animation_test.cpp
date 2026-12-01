@@ -33,6 +33,12 @@ struct Files final : lume::settings::IFileStore {
 };
 }
 int main() {
+    for (auto effect : {Effect::Genie, Effect::Spring, Effect::Flip, Effect::Fold, Effect::Fade}) {
+        Preferences selected; selected.effect = effect;
+        Check(Valid(selected), "all five animation types are valid");
+        auto other = selected; other.effect = static_cast<Effect>(99);
+        Check(!Valid(other) && other != selected, "invalid types fail settings validation");
+    }
     Preferences p;
     Check(!p.enabled && p.durationMs == 450 && p.restore && p.launch &&
           !p.multiMonitor && p.unhideTaskbar && p.unhideDurationMs == 450 &&

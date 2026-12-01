@@ -52,6 +52,7 @@ struct Collection {
     std::vector<std::string> paths;  // normalized local paths; hidden from the flat launchpad
 };
 struct Preferences {
+    std::string animationEffect = "genie";
     bool enabled = false;
     bool frosted = false;
     bool transparent = false;  // no material: a fully transparent bar ("无")

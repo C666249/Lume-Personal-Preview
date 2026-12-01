@@ -2,6 +2,7 @@
 #include "core/ui/page_bridge.h"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <cstdlib>
 #include <iostream>
 
@@ -17,6 +18,21 @@ std::string Lower(std::string_view text) {
 const TextKey key = [](std::string_view text) { return Lower(text); };
 }  // namespace
 int main() {
+    for (const auto* effect : {"genie", "spring", "flip", "fold", "fade"}) {
+        Preferences selected, reopened;
+        selected.animationEffect = effect;
+        std::string encoded;
+        Check(Encode(selected, encoded) && Decode(encoded, reopened, key) &&
+              reopened.animationEffect == effect, "animation choice survives a restart");
+        const std::wstring command = L"v1|dock|animationEffect|" + std::wstring(effect, effect + std::strlen(effect));
+        Check(lume::ui::ParsePageCommand(command) != lume::ui::PageCommand::Invalid, "effect has an accepted native command");
+    }
+    Preferences legacyEffect;
+    Check(Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[]})", legacyEffect, key) &&
+          legacyEffect.animationEffect == "genie", "legacy preferences retain Genie");
+    Preferences invalidEffect;
+    Check(!Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"animationEffect":"unknown"})", invalidEffect, key),
+          "invalid animation cannot replace settings");
     Check(Preferences{}.reflectionTransparency == 50, "Dock reflection defaults to half opacity");
     Preferences defaultReflection, savedReflection;
     Check(Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[]})",

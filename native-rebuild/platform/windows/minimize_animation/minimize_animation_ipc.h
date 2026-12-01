@@ -5,7 +5,7 @@
 #include <string>
 
 namespace lume::platform::windows::minimize_detail {
-constexpr LONG ProtocolVersion = 1;
+constexpr LONG ProtocolVersion = 2;
 constexpr DWORD HostDrainTimeoutMs = 2000;
 template<class Function> Function Procedure(HMODULE module,const char* name) noexcept {
     const FARPROC address=GetProcAddress(module,name);
@@ -20,7 +20,7 @@ constexpr unsigned NativeBits = 64;
 constexpr unsigned NativeBits = 32;
 #endif
 inline std::wstring ObjectName(unsigned bits, const wchar_t* suffix) {
-    return L"Local\\Lume.MinimizeAnimation.v1."+std::to_wstring(bits)+L"."+suffix;
+    return L"Local\\Lume.MinimizeAnimation.v2."+std::to_wstring(bits)+L"."+suffix;
 }
 // Cross-bitness wire format. No pointers, size_t, bool, or compiler STL types.
 // Single settings writer (Shell); readers use the Interlocked sequence.
@@ -50,6 +50,7 @@ struct SharedControl {
     volatile LONG unhideDurationMs;
     volatile LONG classic;
     volatile LONG dockOnly, close, rendererWindow;
+    volatile LONG effect;
     volatile LONG dockFrames, dockCompleted, dockClosed, dockZoomed;
     volatile LONG hostPid;
     volatile LONG startupError;
@@ -113,6 +114,7 @@ inline void WriteSettings(SharedControl& s, const minimize_animation::Preference
     InterlockedExchange(&s.unhideDurationMs,p.unhideDurationMs);
     InterlockedExchange(&s.dockOnly,p.dockOnly);
     InterlockedExchange(&s.close,p.close);
+    InterlockedExchange(&s.effect,static_cast<LONG>(p.effect));
     InterlockedExchange(&s.classic,p.engine == minimize_animation::Engine::Classic);
     InterlockedExchange(&s.enabled,p.enabled);
     InterlockedIncrement(&s.sequence);
@@ -125,6 +127,7 @@ inline bool ReadSettings(SharedControl& s, minimize_animation::Preferences& p) n
         p.multiMonitor=Read(s.multiMonitor)!=0; p.unhideTaskbar=Read(s.unhideTaskbar)!=0;
         p.unhideDurationMs=Read(s.unhideDurationMs);
         p.dockOnly=Read(s.dockOnly)!=0; p.close=Read(s.close)!=0;
+        p.effect=static_cast<minimize_animation::Effect>(Read(s.effect));
         p.engine=Read(s.classic) ? minimize_animation::Engine::Classic : minimize_animation::Engine::Modern;
         if (before == Read(s.sequence)) return minimize_animation::Valid(p);
     }

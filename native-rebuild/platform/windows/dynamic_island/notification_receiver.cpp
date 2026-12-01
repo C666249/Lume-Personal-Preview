@@ -1,4 +1,5 @@
 #include "platform/windows/dynamic_island/notification_receiver.h"
+#include "platform/windows/dynamic_island/wechat_preview.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <appmodel.h>
@@ -29,7 +30,7 @@ using Access = UserNotificationListenerAccessStatus;
 constexpr std::size_t MaxPending = 16, MaxBaseline = 1024;
 constexpr UINT WakeMessage = WM_APP + 0x361;
 bool Same(const NotificationReceiverOptions& a, const NotificationReceiverOptions& b) {
-    return a.enabled == b.enabled && a.qq == b.qq && a.wechat == b.wechat && a.preview == b.preview;
+    return a.enabled == b.enabled && a.qq == b.qq && a.wechat == b.wechat && a.preview == b.preview && a.wechatProcessId == b.wechatProcessId;
 }
 bool PackageIdentity() {
     UINT32 length = 0;
@@ -71,6 +72,10 @@ bool IsQQNotificationSource(std::wstring_view identity) {
     // QQ's desktop shortcut registers this exact AppUserModelID. Other QQ
     // products, arbitrary Tencent identities and display names are excluded.
     return identity == L"QQ";
+}
+bool IsWeChatNotificationSource(std::wstring_view identity) {
+    return identity == L"WeChat" || identity == L"Weixin" ||
+        identity == L"Tencent.WeChat" || identity == L"Tencent.Weixin";
 }
 bool IsQQExecutablePath(std::wstring_view path) {
     if (path.empty() || path.size() > 32767) return false;
@@ -127,13 +132,16 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
     WPARAM wakeTargetCookie = 0;
     bool wakePosted = false;
     std::atomic<bool> stopped{false}, dirty{false};
+    std::atomic<bool> wechatReadRequested{false};
     std::atomic<DWORD> threadId{0};
     std::uint64_t generation = 0;
     const bool packaged = PackageIdentity();
     bool done = false;
-    bool qqAttention = false, qqDenied = false, qqAccessAllowed = false;
+    bool qqAttention = false, qqDenied = false, qqAccessAllowed = false, wechatSystem = false;
     UINT shellMessage = 0;
     ULONGLONG lastWechat = 0, lastQQ = 0;
+    ULONGLONG wechatAttentionAt = 0, wechatFallbackAt = 0;
+    HWND wechatAttentionWindow = nullptr;
     std::deque<std::string> failures;
 
     void Failure(const char* stage, HRESULT code) {
@@ -158,6 +166,11 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             wakePosted = PostMessageW(wakeTarget, wakeTargetMessage, wakeTargetCookie, 0) != FALSE;
     }
     void Queue(ReceivedIslandNotification notice) {
+        if (notice.source == "wechat" && notice.id.rfind("wechat:local:", 0) != 0 &&
+            notice.id.rfind("wechat:attention:", 0) != 0) {
+            wechatSystem = true;
+            wechatFallbackAt = 0;
+        }
         const bool empty = pending.empty();
         if (pending.size() == MaxPending) pending.pop_front();
         pending.push_back(std::move(notice));
@@ -176,12 +189,23 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         if (!current.enabled) return;
         const bool qq = current.qq && allowQQ && ApplicationWindow(window, "qq");
         if (!qq && (!current.wechat || !ApplicationWindow(window, "wechat"))) return;
+        DWORD sourceProcess = 0; GetWindowThreadProcessId(window, &sourceProcess);
+        if (!qq && current.wechatProcessId && sourceProcess != current.wechatProcessId) return;
         // An attention event means only that the app requested attention. It
         // is not a message count and provides no access to chat text. QQ uses
         // this only when the system channel is unavailable, never after denial.
         const auto now = GetTickCount64();
         std::lock_guard lock(mutex);
         if (stopped || !options.enabled || (qq ? !options.qq || !qqAttention : !options.wechat)) return;
+        if (!qq && options.preview) {
+            if (wechatSystem) return;
+            wechatAttentionAt = now;
+            wechatAttentionWindow = window;
+            if (!wechatFallbackAt) wechatFallbackAt = now + 1500;
+            wechatReadRequested = true;
+            Wake();
+            return;
+        }
         auto& last = qq ? lastQQ : lastWechat;
         if (last && now - last < 30000) return;
         last = now;
@@ -209,6 +233,67 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         if (window) DestroyWindow(window);
         return nullptr;
     }
+    void PollWechat(WeChatPreviewTracker& tracker, std::uint64_t expected) {
+        ULONGLONG attentionAt;
+        HWND attentionWindow;
+        DWORD boundProcess;
+        {
+            std::lock_guard lock(mutex);
+            if (stopped || expected != generation || !options.enabled || !options.wechat || !options.preview || wechatSystem) return;
+            attentionAt = wechatAttentionAt;
+            attentionWindow = wechatAttentionWindow;
+            boundProcess = options.wechatProcessId;
+        }
+        DWORD attentionProcess = 0;
+        if (ApplicationWindow(attentionWindow, "wechat")) GetWindowThreadProcessId(attentionWindow, &attentionProcess);
+        if (boundProcess) attentionProcess = boundProcess;
+        struct Candidate { HWND window; LONG64 area; bool visible; };
+        struct Search { DWORD process; std::vector<Candidate> windows; } search{attentionProcess, {}};
+        EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
+            if (!ApplicationWindow(window, "wechat")) return TRUE;
+            auto& found = *reinterpret_cast<Search*>(parameter);
+            DWORD process = 0; GetWindowThreadProcessId(window, &process);
+            if (found.process && found.process != process) return TRUE;
+            RECT rect{};
+            if (!GetWindowRect(window, &rect)) return TRUE;
+            const auto area = static_cast<LONG64>(rect.right - rect.left) * (rect.bottom - rect.top);
+            if (area > 0 && found.windows.size() < 32) found.windows.push_back({window, area, IsWindowVisible(window) != FALSE});
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&search));
+        const auto now = GetTickCount64();
+        std::stable_sort(search.windows.begin(), search.windows.end(), [](const auto& a, const auto& b) {
+            return a.visible != b.visible ? a.visible : a.area > b.area;
+        });
+        std::string status = "window-missing";
+        std::vector<WeChatConversationPreview> previews;
+        DWORD process = 0;
+        // IME and rendering helper windows can be larger than the real main
+        // window. Select a verified window that actually exposes session_list.
+        for (std::size_t i = 0; i < std::min<std::size_t>(search.windows.size(), 8); ++i) {
+            previews = ReadWeChatSessionPreviews(search.windows[i].window, &status);
+            if (!previews.empty()) { GetWindowThreadProcessId(search.windows[i].window, &process); break; }
+        }
+        for (auto& item : previews) item.key = std::to_wstring(process) + L":" + item.key;
+        auto changed = tracker.Update(previews, attentionAt && now - attentionAt <= 3000);
+        std::lock_guard lock(mutex);
+        if (stopped || expected != generation || !options.enabled || !options.wechat || !options.preview || wechatSystem) return;
+        state.wechatPreviewAvailable = !previews.empty();
+        state.wechatPreviewStatus = std::move(status);
+        unsigned index = 0;
+        if (!changed.empty()) ClearSource("wechat");
+        for (auto& item : changed) {
+            Queue({"wechat", "wechat:local:" + std::to_string(now) + ":" + std::to_string(index++), std::move(item.title), std::move(item.body)});
+            wechatFallbackAt = 0;
+            lastWechat = now;
+        }
+        if (wechatFallbackAt && now >= wechatFallbackAt) {
+            wechatFallbackAt = 0;
+            if (!lastWechat || now - lastWechat >= 30000) {
+                lastWechat = now;
+                Queue({"wechat", "wechat:attention:" + std::to_string(now), {}, {}});
+            }
+        }
+    }
     template<class Operation> bool Complete(Operation const& operation, std::uint64_t expected,
                                             const std::function<void()>& processEvents) {
         // No unbounded WinRT .get(): a wedged notification service must not
@@ -231,15 +316,19 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         }
         return operation.Status() == winrt::Windows::Foundation::AsyncStatus::Completed;
     }
-    static ReceivedIslandNotification Notice(UserNotification const& notification, std::uint32_t id, std::int64_t created, bool preview) {
-        ReceivedIslandNotification notice{"qq", "qq:" + std::to_string(id) + ":" + std::to_string(created), {}, {}};
+    static ReceivedIslandNotification Notice(UserNotification const& notification, std::uint32_t id, std::int64_t created, bool preview, const std::string& source) {
+        ReceivedIslandNotification notice{source, source + ":" + std::to_string(id) + ":" + std::to_string(created), {}, {}};
         if (preview) {
           try {
             const auto binding = notification.Notification().Visual().GetBinding(KnownNotificationBindings::ToastGeneric());
             if (binding) {
                 const auto elements = binding.GetTextElements();
                 if (elements.Size() > 0) notice.title = BoundedText(elements.GetAt(0).Text(), 120);
-                if (elements.Size() > 1) notice.body = BoundedText(elements.GetAt(1).Text(), 240);
+                for (unsigned i = 1; i < elements.Size() && notice.body.size() < 1000; ++i) {
+                    const auto text = BoundedText(elements.GetAt(i).Text(), 1000 - notice.body.size());
+                    if (!notice.body.empty() && !text.empty()) notice.body += L'\n';
+                    notice.body += text;
+                }
             }
           } catch (...) { notice.title.clear(); notice.body.clear(); }
         }
@@ -248,7 +337,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
     void InvalidateQQEvents(std::uint64_t expected, bool denied) {
         std::lock_guard lock(mutex);
         if (generation != expected) return;
-        notificationEvents.clear(); removedNotificationIds.clear(); removedNotificationOrder.clear(); ClearSource("qq"); qqAttention = false; qqAccessAllowed = false;
+        notificationEvents.clear(); removedNotificationIds.clear(); removedNotificationOrder.clear(); ClearSource("qq"); ClearSource("wechat"); qqAttention = false; qqAccessAllowed = false; wechatSystem = false;
         state.qqRealtime = false;
         if (denied) { qqDenied = true; state.qq = "denied"; }
         else if (state.qq != "requesting") state.qq = "access-required";
@@ -258,7 +347,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         std::deque<NotificationEvent> events;
         {
             std::lock_guard lock(mutex);
-            if (stopped || expected != generation || !options.enabled || !options.qq) return;
+            if (stopped || expected != generation || !options.enabled || (!options.qq && !options.wechat)) return;
             events.swap(notificationEvents);
         }
         if (events.empty()) return;
@@ -268,12 +357,13 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         } catch (...) { dirty = true; return; }
         for (const auto& event : events) {
             if (event.generation != expected) continue;
-            const auto prefix = "qq:" + std::to_string(event.id) + ":";
+            const auto qqPrefix = "qq:" + std::to_string(event.id) + ":";
+            const auto wechatPrefix = "wechat:" + std::to_string(event.id) + ":";
             if (event.removed) {
                 std::lock_guard lock(mutex);
                 if (generation == expected) {
                     pending.erase(std::remove_if(pending.begin(), pending.end(), [&](const auto& notice) {
-                        return notice.id.compare(0, prefix.size(), prefix) == 0;
+                        return notice.id.compare(0, qqPrefix.size(), qqPrefix) == 0 || notice.id.compare(0, wechatPrefix.size(), wechatPrefix) == 0;
                     }), pending.end());
                     if (pending.empty()) wakePosted = false;
                 }
@@ -283,16 +373,19 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                 const auto notification = listener.GetNotification(event.id);
                 if (!notification) continue;
                 const auto info = notification.AppInfo();
-                if (!info || !IsQQNotificationSource(info.AppUserModelId().c_str())) continue;
+                if (!info) continue;
+                const auto identity = info.AppUserModelId();
+                const std::string source = IsQQNotificationSource(identity.c_str()) ? "qq" : IsWeChatNotificationSource(identity.c_str()) ? "wechat" : "";
+                if (source.empty() || (source == "qq" ? !current.qq : !current.wechat)) continue;
                 const auto created = notification.CreationTime().time_since_epoch().count();
                 {
                     std::lock_guard lock(mutex);
-                    if (stopped || expected != generation || !options.enabled || !options.qq || !qqAccessAllowed || qqDenied || removedNotificationIds.count(event.id)) continue;
+                    if (stopped || expected != generation || !options.enabled || (source == "qq" ? !options.qq : !options.wechat) || !qqAccessAllowed || qqDenied || removedNotificationIds.count(event.id)) continue;
                     if (!deduplicator.CanAccept(event.id, created)) continue;
                 }
-                auto notice = Notice(notification, event.id, created, current.preview);
+                auto notice = Notice(notification, event.id, created, current.preview, source);
                 std::lock_guard lock(mutex);
-                if (!stopped && expected == generation && options.enabled && options.qq && qqAccessAllowed && !qqDenied && !removedNotificationIds.count(event.id) &&
+                if (!stopped && expected == generation && options.enabled && (source == "qq" ? options.qq : options.wechat) && qqAccessAllowed && !qqDenied && !removedNotificationIds.count(event.id) &&
                     deduplicator.Accept(event.id, created))
                     Queue(std::move(notice));
             } catch (const winrt::hresult_error& error) {
@@ -328,19 +421,21 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             const auto info = notification.AppInfo();
             stage = "snapshot-app-id";
             if (!info) { unreadableSource = true; continue; }
-            if (!IsQQNotificationSource(info.AppUserModelId().c_str())) continue;
+            const auto identity = info.AppUserModelId();
+            const std::string source = IsQQNotificationSource(identity.c_str()) ? "qq" : IsWeChatNotificationSource(identity.c_str()) ? "wechat" : "";
+            if (source.empty() || (source == "qq" ? !current.qq : !current.wechat)) continue;
             if (++qqExamined > MaxBaseline) break;
             stage = "snapshot-metadata";
             const auto id = notification.Id();
             const auto created = notification.CreationTime().time_since_epoch().count();
             {
                 std::lock_guard lock(mutex);
-                if (stopped || expected != generation || !options.enabled || !options.qq || !qqAccessAllowed || qqDenied) return false;
+                if (stopped || expected != generation || !options.enabled || (!options.qq && !options.wechat) || !qqAccessAllowed || qqDenied) return false;
                 if (removedNotificationIds.count(id) || !deduplicator.CanAccept(id, created)) continue;
             }
-            auto notice = Notice(notification, id, created, current.preview);
+            auto notice = Notice(notification, id, created, current.preview, source);
             std::lock_guard lock(mutex);
-            if (stopped || expected != generation || !options.enabled || !options.qq || !qqAccessAllowed || qqDenied) return false;
+            if (stopped || expected != generation || !options.enabled || (!options.qq && !options.wechat) || !qqAccessAllowed || qqDenied) return false;
             if (!removedNotificationIds.count(id) && deduplicator.Accept(id, created)) Queue(std::move(notice));
             } catch (const winrt::hresult_error& error) {
                 if (error.code() == E_ACCESSDENIED) throw;
@@ -352,7 +447,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             }
         }
         std::lock_guard lock(mutex);
-        if (stopped || expected != generation || !options.enabled || !options.qq || !qqAccessAllowed || qqDenied) return false;
+        if (stopped || expected != generation || !options.enabled || (!options.qq && !options.wechat) || !qqAccessAllowed || qqDenied) return false;
         return !unreadableSource || qqExamined > 0;
     }
     void Run() {
@@ -363,9 +458,10 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         UserNotificationListener listener{nullptr};
         winrt::event_token subscription{}; bool subscribed = false, eventsUnavailable = false;
         QQNotificationDeduplicator deduplicator;
+        WeChatPreviewTracker wechatTracker;
         HWND attentionWindow = nullptr;
         std::uint64_t observed = ~std::uint64_t{0};
-        ULONGLONG nextRead = 0, nextAttentionAttempt = 0;
+        ULONGLONG nextRead = 0, nextAttentionAttempt = 0, nextWechatRead = 0;
         auto channel = QQNotificationChannel::Disabled;
         for (;;) {
             NotificationReceiverOptions current; std::uint64_t expected; std::int64_t listenSince;
@@ -387,11 +483,13 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             if (observed != expected) {
                 if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
                 deduplicator.Reset(listenSince);
+                wechatTracker.Reset(); nextWechatRead = 0;
                 nextRead = 0; nextAttentionAttempt = 0; observed = expected; lastWechat = lastQQ = 0;
                 eventsUnavailable = false;
                 failures.clear();
             }
-            if (!current.qq) {
+            const bool systemWanted = current.qq || (current.wechat && current.preview && !current.wechatProcessId);
+            if (!systemWanted) {
                 if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
                 listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
                 std::lock_guard lock(mutex);
@@ -433,7 +531,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                                             const auto id = args.UserNotificationId();
                                             {
                                                 std::lock_guard lock(self->mutex);
-                                                if (self->stopped || self->generation != expected || !self->options.enabled || !self->options.qq || self->qqDenied) return;
+                                                if (self->stopped || self->generation != expected || !self->options.enabled || (!self->options.qq && !self->options.wechat) || self->qqDenied) return;
                                                 const bool removed = kind == UserNotificationChangedKind::Removed;
                                                 if (removed) {
                                                     if (!self->removedNotificationIds.count(id)) {
@@ -444,8 +542,9 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                                                         self->removedNotificationIds.insert(id); self->removedNotificationOrder.push_back(id);
                                                     }
                                                     const auto prefix = "qq:" + std::to_string(id) + ":";
+                                                    const auto wechatPrefix = "wechat:" + std::to_string(id) + ":";
                                                     self->pending.erase(std::remove_if(self->pending.begin(), self->pending.end(), [&](const auto& notice) {
-                                                        return notice.id.compare(0, prefix.size(), prefix) == 0;
+                                                        return notice.id.compare(0, prefix.size(), prefix) == 0 || notice.id.compare(0, wechatPrefix.size(), wechatPrefix) == 0;
                                                     }), self->pending.end());
                                                     if (self->pending.empty()) self->wakePosted = false;
                                                 } else {
@@ -507,10 +606,12 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                 std::lock_guard lock(mutex);
                 if (expected == generation) {
                     if (current.qq && qqDenied) channel = QQNotificationChannel::Attention;
-                    state.qqRealtime = channel == QQNotificationChannel::System && subscribed && qqAccessAllowed;
-                    qqAttention = channel == QQNotificationChannel::Attention;
+                    if (channel != QQNotificationChannel::System) wechatSystem = false;
+                    state.qqRealtime = current.qq && channel == QQNotificationChannel::System && subscribed && qqAccessAllowed;
+                    qqAttention = current.qq && channel == QQNotificationChannel::Attention;
                     if (current.wechat) state.wechat = attentionWindow ? "listening" : "error";
-                    if (state.qq != "requesting") {
+                    if (!current.qq) state.qq = "disabled";
+                    else if (state.qq != "requesting") {
                         switch (channel) {
                         case QQNotificationChannel::Disabled: state.qq = "disabled"; break;
                         case QQNotificationChannel::System: state.qq = "connected"; break;
@@ -522,12 +623,18 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                     }
                 }
             }
+            if (current.wechat && current.preview && (wechatReadRequested.exchange(false) || GetTickCount64() >= nextWechatRead)) {
+                PollWechat(wechatTracker, expected);
+                std::lock_guard lock(mutex);
+                const auto now = GetTickCount64();
+                nextWechatRead = now + (wechatAttentionAt && now - wechatAttentionAt <= 3000 ? 200 : 1500);
+            }
             // Shell notifications are event driven. The five-second QQ sync
             // repairs a missed change event and rechecks permission revocation.
-            DWORD waitMilliseconds = 500;
-            if (current.qq && apartment) {
+            DWORD waitMilliseconds = current.wechat && current.preview ? 150 : 500;
+            if (systemWanted && apartment) {
                 const auto now = GetTickCount64();
-                waitMilliseconds = nextRead > now ? static_cast<DWORD>(std::min<ULONGLONG>(500, nextRead - now)) : 0;
+                waitMilliseconds = nextRead > now ? static_cast<DWORD>(std::min<ULONGLONG>(waitMilliseconds, nextRead - now)) : 0;
             }
             MsgWaitForMultipleObjectsEx(0, nullptr, waitMilliseconds, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -537,6 +644,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             bool inactive;
             { std::lock_guard lock(mutex); inactive = !options.enabled || (!options.qq && !options.wechat); }
             if (inactive) {
+                wechatTracker.Reset();
                 if (attentionWindow) { DeregisterShellHookWindow(attentionWindow); DestroyWindow(attentionWindow); attentionWindow = nullptr; }
                 if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
                 listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
@@ -561,6 +669,10 @@ void IslandNotificationReceiver::Configure(NotificationReceiverOptions next) {
         impl_->removedNotificationIds.clear(); impl_->removedNotificationOrder.clear();
         impl_->listeningSince = winrt::clock::now().time_since_epoch().count();
         impl_->state.qqRealtime = false; impl_->qqAccessAllowed = false;
+        impl_->state.wechatPreviewAvailable = false;
+        impl_->wechatSystem = false; impl_->wechatAttentionAt = impl_->wechatFallbackAt = 0;
+        impl_->wechatReadRequested = false;
+        impl_->wechatAttentionWindow = nullptr;
         impl_->state.qq = !next.enabled || !next.qq ? "disabled" : "access-required";
         impl_->state.wechat = !next.enabled || !next.wechat ? "disabled" : "starting";
     }

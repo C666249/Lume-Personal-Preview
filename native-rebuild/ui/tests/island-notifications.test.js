@@ -21,6 +21,14 @@ const runtime=(values={})=>({islandEnabled:true,care:'off',weather:'off',qq:'dis
 const connected=(preferences={},fields={})=>snapshot({messagesQQ:true,...preferences},
   {runtime:runtime({qq:'connected',qqRealtime:true}),receiving:true,availability:'ready',...fields});
 
+test('WeChat settings explain chat names and message summaries',()=>{
+  const state=reduce(initialState(),{type:'host',message:snapshot({messagesWeChat:true,messagePreview:true},
+    {runtime:runtime({wechat:'listening'}),receiving:true,availability:'ready'})});
+  const page=islandPage(state,'notifications');
+  assert.match(page,/聊天名称和消息摘要/);
+  assert.doesNotMatch(page,/微信仅提示应用有新提醒|不读取聊天正文/);
+});
+
 test('every reminder is opt-in and the current eighteen-field schema has no master switches',()=>{
   const p=initialState().islandNotifications.preferences;
   for(const [key,value] of Object.entries(p))if(typeof value==='boolean')assert.equal(value,false,key);

@@ -539,6 +539,9 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\wid
 Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\widget_ui\SOURCES.md') -Destination (Join-Path $stage 'WidgetUI-SOURCES.md')
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'licenses') | Out-Null
 foreach ($name in $licenses) { Copy-Item -LiteralPath (Join-Path $licenseRoot $name) -Destination (Join-Path $stage ('licenses/' + $name)) }
+foreach ($name in @('LICENSE', 'THIRD-PARTY.md', 'CLIPBOARD-PREVIEW-V1.md', 'CLIPBOARD-WECHAT-V2.md', 'CLIPBOARD-WECHAT-V3.md')) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $name) -Destination (Join-Path $stage ('licenses/' + $name))
+}
 $musicOnlineNoticeRoot = Join-Path $stage 'licenses/music-online'
 New-Item -ItemType Directory -Force -Path $musicOnlineNoticeRoot | Out-Null
 foreach ($entry in $musicOnlineNotices.GetEnumerator()) {

@@ -5,7 +5,9 @@
 #include "platform/windows/dynamic_island/island_almanac_card.h"
 #include "platform/windows/dynamic_island/notification_icon.h"
 #include "platform/windows/dynamic_island/notification_display_policy.h"
+#include "platform/windows/dynamic_island/notification_text.h"
 #include "platform/windows/dynamic_island/island_tools_data.h"
+#include "platform/windows/dynamic_island/island_clip_preview.h"
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
@@ -54,11 +56,12 @@ namespace {
 constexpr wchar_t ClassName[] = L"LumeWindowsDynamicIsland";
 constexpr UINT_PTR TickTimer = 1, AnimationTimer = 2, HoverTimer = 3, CollapseTimer = 4, BarsTimer = 5, IdleTimer = 6, NoticeTimer = 7,
     CalendarTimer = 8, ClockFlipTimer = 9, EditHintTimer = 10, CopyFeedbackTimer = 11,
-    ClipboardRetryTimer=12,ToolMotionTimer=13,StageFeedbackTimer=14,ToolReorderTimer=15;
+    ClipboardRetryTimer=12,ToolMotionTimer=13,StageFeedbackTimer=14,ToolReorderTimer=15, ClipboardPreviewTimer=16;
 constexpr UINT EditHintDelayMs = 500;
 constexpr float EditHintAnimationSeconds = .28f;
 constexpr UINT ForegroundMessage = WM_APP + 0x6e2, OutsideMessage = WM_APP + 0x6e3, FrameMessage = WM_APP + 0x6e4,
-               PerformanceMessage = WM_APP + 0x6e5, FileIconMessage = WM_APP + 0x6e6,ToolsChangedMessage=WM_APP+0x6e7;
+               PerformanceMessage = WM_APP + 0x6e5, FileIconMessage = WM_APP + 0x6e6,ToolsChangedMessage=WM_APP+0x6e7, ClipboardPreviewWheelMessage=WM_APP+0x6e8,
+               ApplicationIconMessage=WM_APP+0x6e9;
 // Base sizes in DIP before the size option scales them.
 constexpr float IdleWidth = 120, IdleHeight = 30;
 constexpr float CompactWidth = 236, CompactHeight = 34;
@@ -66,6 +69,8 @@ constexpr float HoverGrowWidth = 12, HoverGrowHeight = 3;
 constexpr float ExpandedWidth = 372, ExpandedHeight = 182;
 constexpr float PageWidth = 404, PageHeight = 208;  // Reminder page.
 constexpr float ReminderHeight = 228, ToolWidth = 360, ToolHeight = 184;
+constexpr float ApplicationsWidth=520,ApplicationsHeight=334;
+constexpr int ApplicationFirst=5000,ApplicationBack=5100,ApplicationPrevious=5101,ApplicationNext=5102;
 constexpr UINT CopyFeedbackDurationMs=1100;
 constexpr float NoticeWidth = 340, NoticeHeight = 62;
 constexpr UINT NoticeMilliseconds = 9000;
@@ -273,6 +278,13 @@ struct IslandWindow::Impl {
     IslandPage page = IslandPage::Music;
     calendar::Date today = Today();
     IslandTodoSource todos;
+    IslandApplicationSource applications;
+    std::vector<dock::Entry> applicationEntries;
+    std::string applicationCollection;
+    std::wstring applicationCollectionTitle;
+    std::size_t applicationPage=0;
+    OrganizerIconCache applicationIcons;
+    std::atomic<HWND> applicationIconTarget{nullptr};
     struct CalendarInfo {
         std::wstring lunarDate, mark;
         bool festival = false;
@@ -292,6 +304,7 @@ struct IslandWindow::Impl {
     unsigned stagedCount=0;
     bool clipboardListening = false,fileDropAttached=false;
     std::size_t clipboardOffset=0,fileOffset=0;
+    IslandClipboardPreview clipboardPreview;
     organizer::Interaction toolInteraction;
     OrganizerMotion toolMotion;
     std::optional<OrganizerPoint> toolPointer;
@@ -344,6 +357,7 @@ struct IslandWindow::Impl {
     struct WorkspaceWidgetHit { WidgetRect rect; dynamic_island::ExpandedWidget widget; };
     std::vector<WorkspaceHit> workspaceHits;
     std::vector<WorkspaceHit> toolHits;
+    std::vector<WorkspaceHit> applicationHits;
     std::vector<WorkspaceWidgetHit> workspaceWidgets;
     // Calendar module: the shown month and selected day reset to today on
     // every expansion. Transitions are short time-based curves repainted by
@@ -449,15 +463,46 @@ struct IslandWindow::Impl {
         const float fit=std::min(1.f,available/desired);
         return {desired*fit,WorkspaceTop+(WorkspaceHeight()+WorkspaceBottom)*fit};
     }
-    float ToolPanelWidth() const {
+    float ToolPanelWidth(float desired=ToolWidth) const {
         float available=CanvasWidth;
         MONITORINFO monitor{sizeof(monitor)};
         if(!sampleRendering&&ReadMonitor(monitor))
             available=std::max(280.f,static_cast<float>(monitor.rcWork.right-monitor.rcWork.left)*96.f/
                 (static_cast<float>(dpi)*Scale(display.size))-24);
-        return std::min(ToolWidth,std::min(available,CanvasWidth));
+        return std::min(desired,std::min(available,CanvasWidth));
     }
     bool ToolPage() const {return page==IslandPage::Clipboard||page==IslandPage::Files;}
+    float ApplicationPanelHeight() const {
+        MONITORINFO monitor{sizeof(monitor)};
+        if(!sampleRendering&&ReadMonitor(monitor))return std::max(190.f,std::min(ApplicationsHeight,
+            static_cast<float>(monitor.rcWork.bottom-monitor.rcWork.top)*96.f/(dpi*Scale(display.size))-24));
+        return ApplicationsHeight;
+    }
+    static std::size_t ApplicationColumns(float w){return static_cast<std::size_t>(std::clamp(std::floor((w-32)/80),1.f,6.f));}
+    static std::size_t ApplicationRows(float h){return static_cast<std::size_t>(std::clamp(std::floor((h-98)/72),1.f,3.f));}
+    std::size_t ApplicationsPerPage()const{return ApplicationColumns(ToolPanelWidth(ApplicationsWidth))*ApplicationRows(ApplicationPanelHeight());}
+    std::size_t ApplicationPageCount()const{return std::max<std::size_t>(1,(applicationEntries.size()+ApplicationsPerPage()-1)/ApplicationsPerPage());}
+    void SyncApplicationIcons(){
+        if(applications.icon)return;
+        std::vector<std::wstring> paths;
+        const auto first=applicationPage*ApplicationsPerPage(),last=std::min(applicationEntries.size(),first+ApplicationsPerPage());
+        for(auto i=first;i<last;++i)if(!applicationEntries[i].collection)paths.push_back(text::Wide(applicationEntries[i].path));
+        applicationIconTarget=hwnd;
+        applicationIcons.SetPaths(paths,[this]{if(const auto target=applicationIconTarget.load())PostMessageW(target,ApplicationIconMessage,0,0);},
+            std::min(256u,static_cast<unsigned>(std::ceil(48.f*CanvasDpi()/96))));
+    }
+    void RefreshApplications(){
+        applicationEntries=applications.entries?applications.entries(applicationCollection):std::vector<dock::Entry>{};
+        if(applicationEntries.size()>2048)applicationEntries.resize(2048);
+        applicationPage=std::min(applicationPage,ApplicationPageCount()-1);SyncApplicationIcons();
+    }
+    void TurnApplications(int delta){
+        const auto count=ApplicationPageCount();
+        if(delta>0&&applicationPage+1<count)++applicationPage;
+        else if(delta<0&&applicationPage)--applicationPage;
+        else return;
+        SyncApplicationIcons();hoverHit=-1;Activity();if(hwnd)Place();
+    }
 
     void Targets() {
         shape.target=Attached()?1.f:0.f;
@@ -468,6 +513,7 @@ struct IslandWindow::Impl {
         else if (notice && !expanded) { width.target = NoticeWidth; height.target = NoticeHeight; }
         else if (expanded && page == IslandPage::Reminder) { width.target = PageWidth; height.target = ReminderHeight; }
         else if (expanded && ToolPage()) { width.target = ToolPanelWidth(); height.target = ToolHeight; }
+        else if (expanded && page==IslandPage::Applications) { width.target=ToolPanelWidth(ApplicationsWidth);height.target=ApplicationPanelHeight(); }
         else if (expanded) {
             const auto size=WorkspaceSize();
             width.target=Workspace()?size.width:ExpandedWidth;
@@ -705,7 +751,7 @@ struct IslandWindow::Impl {
     }
     void Show(bool show) {
         if (!hwnd || visible == show) return;
-        if(!show)StopClockFlip();
+        if(!show){StopClockFlip();CloseClipboardPreview();}
         visible = show;
         Pulse();
         if (!show) { DetachGlass(); window_layer::WantHidden(hwnd); ShowWindow(hwnd, SW_HIDE); return; }
@@ -744,7 +790,8 @@ struct IslandWindow::Impl {
         const float e = std::clamp((h - CompactHeight) / (ExpandedHeight - CompactHeight), 0.f, 1.f);
         return std::min(h / 2, h / 2 + (30 - h / 2) * e);
     }
-    float Radius() const { return RadiusFor(height.x); }
+    float PanelRadius(float h)const{return expanded&&page==IslandPage::Applications&&!notice?std::min(RadiusFor(h),20.f):RadiusFor(h);}
+    float Radius() const { return PanelRadius(height.x); }
     // The glass's copy of the trajectory: where Place puts the capsule at each
     // sample, in DIP from the window's current origin (lensOverride 2 fixes
     // that origin when the timeline is handed over).
@@ -770,7 +817,7 @@ struct IslandWindow::Impl {
             k.lensWidth = w * scale;
             k.lensHeight = h * scale;
             k.opacity = std::clamp(m.x[2], 0.f, 1.f);
-            k.cornerRadius = RadiusFor(h) * scale;
+            k.cornerRadius = PanelRadius(h) * scale;
             keyframes.push_back(k);
             shapeFrames.push_back(mix);
         }
@@ -833,7 +880,7 @@ struct IslandWindow::Impl {
     // --- Drawing -------------------------------------------------------------
 
     float Expansion() const {
-        const float full=notificationDetail?PageHeight:ToolPage()?ToolHeight:
+        const float full=notificationDetail?PageHeight:page==IslandPage::Applications?ApplicationPanelHeight():ToolPage()?ToolHeight:
             page==IslandPage::Reminder?ReminderHeight:Workspace()&&page==IslandPage::Music?WorkspaceSize().height:ExpandedHeight;
         return std::clamp((height.x - CompactHeight) / (full - CompactHeight), 0.f, 1.f);
     }
@@ -1047,8 +1094,61 @@ struct IslandWindow::Impl {
         if(tools->stashEnabled){
             c.ImageResource(page==IslandPage::Files?6212:6213,{next,6,16,16});
             if(page==IslandPage::Files)active=next+8;
+            next+=28;
         }
+        const float gridAlpha=page==IslandPage::Applications?.95f:.5f;
+        for(int row=0;row<2;++row)for(int column=0;column<2;++column)
+            c.Rounded({next+1+column*8.f,7+row*8.f,6,6},1.5f,0xffffff,gridAlpha*alpha);
+        if(page==IslandPage::Applications)active=next+8;
         c.Rounded({active-3,26,6,1},.5f,0xffffff,.65f*alpha);
+    }
+    void ApplicationsView(float w,float h,float alpha){
+        applicationHits.clear();if(alpha<=.01f)return;auto& c=*canvas;
+        const bool collection=!applicationCollection.empty();
+        const float titleX=collection?52.f:18.f;
+        if(collection){
+            c.Line(32,43,26,49,0xffffff,.8f*alpha,1.5f);c.Line(26,49,32,55,0xffffff,.8f*alpha,1.5f);
+            applicationHits.push_back({{16,36,30,28},ApplicationBack,{}});
+        }
+        c.Text(FitWeightedText(c,CompactNotificationText(collection?applicationCollectionTitle:(view.english?L"Applications":L"软件")),w-titleX-100,15,WidgetTextWeight::Semibold),
+            {titleX,38,w-titleX-100,24},15,0xffffff,alpha,WidgetTextWeight::Semibold);
+        c.Text(std::to_wstring(applicationEntries.size())+(view.english?L" apps":L" 项"),{w-92,41,72,20},11,0xffffff,.45f*alpha,false,WidgetTextAlign::Right);
+        c.Line(18,68,w-18,68,0xffffff,.08f*alpha,1);
+        const auto columns=ApplicationColumns(width.target),rows=ApplicationRows(height.target),perPage=columns*rows;
+        const auto pages=std::max<std::size_t>(1,(applicationEntries.size()+perPage-1)/perPage);
+        applicationPage=std::min(applicationPage,pages-1);
+        const float cell=(width.target-32)/static_cast<float>(columns);
+        const auto first=applicationPage*perPage;
+        for(std::size_t slot=0;slot<perPage&&first+slot<applicationEntries.size();++slot){
+            const auto& entry=applicationEntries[first+slot];
+            const float x=16+static_cast<float>(slot%columns)*cell,y=76+static_cast<float>(slot/columns)*72;
+            const WidgetRect tile{x,y,cell-6,68};const int hit=ApplicationFirst+static_cast<int>(slot);
+            if(hoverHit==hit)c.Rounded(tile,10,0xffffff,.09f*alpha);
+            const WidgetRect picture{x+(cell-6-40)/2,y+3,40,40};
+            const auto icon=applications.icon?applications.icon(entry):applicationIcons.Find(text::Wide(entry.path));
+            if(icon)c.ImageBitmap(icon,picture,alpha);
+            else if(entry.collection){
+                c.Rounded({picture.x,picture.y+8,40,29},5,0x73a9e8,.9f*alpha);
+                c.Rounded({picture.x+2,picture.y+3,17,10},3,0x73a9e8,.9f*alpha);
+            }else{
+                c.Rounded(picture,10,0xffffff,.08f*alpha);
+                for(int row=0;row<2;++row)for(int column=0;column<2;++column)
+                    c.Rounded({picture.x+10+static_cast<float>(column)*11,picture.y+10+static_cast<float>(row)*11,8,8},2,0xffffff,.55f*alpha);
+            }
+            c.Text(FitWeightedText(c,CompactNotificationText(text::Wide(entry.name)),cell-12,10.5f,WidgetTextWeight::Normal),
+                {x+3,y+47,cell-12,17},10.5f,0xffffff,.88f*alpha,false,WidgetTextAlign::Center);
+            if(y<h-44)applicationHits.push_back({tile,hit,{}});
+        }
+        if(applicationEntries.empty())c.Text(view.english?L"No applications available":L"暂无应用，可在 Dock 启动台中添加",{18,100,w-36,90},12,0xffffff,.5f*alpha,false,WidgetTextAlign::Center);
+        const float footer=h-40;
+        c.Text(std::to_wstring(applicationPage+1)+L" / "+std::to_wstring(pages),{w/2-45,footer,90,28},11,0xffffff,.5f*alpha,false,WidgetTextAlign::Center);
+        const auto arrow=[&](float x,bool next,bool enabled,int hit){
+            const WidgetRect r{x,footer,36,28};if(hoverHit==hit&&enabled)c.Rounded(r,8,0xffffff,.1f*alpha);
+            const float cx=x+18,cy=footer+14,sign=next?1.f:-1.f,ink=(enabled?.85f:.2f)*alpha;
+            c.Line(cx-sign*3,cy-5,cx+sign*2,cy,0xffffff,ink,1.5f);c.Line(cx+sign*2,cy,cx-sign*3,cy+5,0xffffff,ink,1.5f);
+            if(enabled)applicationHits.push_back({r,hit,{}});
+        };
+        arrow(w-106,false,applicationPage>0,ApplicationPrevious);arrow(w-60,true,applicationPage+1<pages,ApplicationNext);
     }
     std::size_t FileColumns(float w) const {return static_cast<std::size_t>(std::max(1.f,std::floor((w-36)/68))); }
     std::vector<std::string> ToolIds(bool clipboard) const {
@@ -2026,9 +2126,9 @@ struct IslandWindow::Impl {
         const float left = voice ? 90.f : 62.f, right = w - 20;
         const auto heading = notice->transient ? notice->time :
             (view.english ? L"To-do reminder" : L"待办提醒") + (notice->time.empty() ? std::wstring{} : L" · " + notice->time);
-        c.Text(FitWeightedText(c, heading, right - left, 11.5f, WidgetTextWeight::Normal), {left, cy - 21, right - left, 16}, 11.5f,
+        c.Text(FitWeightedText(c, CompactNotificationText(heading), right - left, 11.5f, WidgetTextWeight::Normal), {left, cy - 21, right - left, 16}, 11.5f,
                0xffffff, .55f * alpha);
-        c.Text(FitWeightedText(c, notice->title, right - left, 14.5f, WidgetTextWeight::Semibold), {left, cy - 4, right - left, 22}, 14.5f,
+        c.Text(FitWeightedText(c, CompactNotificationText(notice->title), right - left, 14.5f, WidgetTextWeight::Semibold), {left, cy - 4, right - left, 22}, 14.5f,
                0xffffff, alpha, WidgetTextWeight::Semibold);
     }
     float NotificationViewportHeight() const {
@@ -2072,6 +2172,7 @@ struct IslandWindow::Impl {
     }
     void OpenNotificationDetail() {
         if (!notice || !notice->transient || notice->activate || notice->voiceCaption || notificationDetail) return;
+        CloseClipboardPreview();
         notificationDetail = true;
         notificationScroll = notificationContentHeight = 0;
         // Preserve the capsule's existing delivery timer and hover grace period.
@@ -2262,6 +2363,7 @@ struct IslandWindow::Impl {
         pages.push_back(IslandPage::Music);
         if(tools->clipboardEnabled)pages.push_back(IslandPage::Clipboard);
         if(tools->stashEnabled)pages.push_back(IslandPage::Files);
+        pages.push_back(IslandPage::Applications);
         if (!reminders.empty()) pages.push_back(IslandPage::Reminder);
         return pages;
     }
@@ -2324,7 +2426,8 @@ struct IslandWindow::Impl {
     }
     void SetPage(IslandPage next, int direction = 0) {
         if((next==IslandPage::Clipboard&&!tools->clipboardEnabled)||(next==IslandPage::Files&&!tools->stashEnabled))next=IslandPage::Music;
-        if (next == page) return;
+        if (next == page) {if(next==IslandPage::Applications){RefreshApplications();if(hwnd)Place();}return;}
+        CloseClipboardPreview();
         CancelToolDrag();
         copiedHit=-1;
         homeSelectedExplicitly=next==IslandPage::Music;
@@ -2336,6 +2439,8 @@ struct IslandWindow::Impl {
         }
         pageDirection = direction;
         page = next;
+        if(page==IslandPage::Applications)RefreshApplications();
+        else applicationIcons.Suspend();
         SyncPerformance();
         pageFade.Snap(0);
         pageFade.target = 1;
@@ -2354,6 +2459,7 @@ struct IslandWindow::Impl {
         ScreenToClient(hwnd,&local);
         const float scale=96.f/static_cast<float>(CanvasDpi());
         const bool overToolContents=Inside({14,35,width.x-28,height.x-65},local.x*scale,local.y*scale);
+        if(expanded&&page==IslandPage::Applications&&!horizontal&&local.y*scale>=68){TurnApplications(delta<0?1:-1);return;}
         if(expanded&&ToolPage()&&!horizontal&&(overToolContents||toolInteraction.Dragging())){
             const bool files=page==IslandPage::Files;
             auto& offset=files?fileOffset:clipboardOffset;
@@ -2361,6 +2467,7 @@ struct IslandWindow::Impl {
             const auto shown=files?FileColumns(width.target):5;
             const auto limit=size>shown?size-shown:0;
             if(limit||toolInteraction.Dragging()){
+                CloseClipboardPreview();
                 if(delta<0)offset=std::min(limit,offset+1);
                 else if(delta>0&&offset)--offset;
                 hoverHit=-1;
@@ -2405,9 +2512,9 @@ struct IslandWindow::Impl {
             canvasWidth=480;canvasHeight=260;
         }
         if(expanded&&!notificationDetail){
-            const float contentWidth=ToolPage()?ToolPanelWidth():
+            const float contentWidth=page==IslandPage::Applications?ToolPanelWidth(ApplicationsWidth):ToolPage()?ToolPanelWidth():
                 page==IslandPage::Reminder?PageWidth:Workspace()?WorkspaceSize().width:ExpandedWidth;
-            const float contentHeight=ToolPage()?ToolHeight:
+            const float contentHeight=page==IslandPage::Applications?ApplicationPanelHeight():ToolPage()?ToolHeight:
                 page==IslandPage::Reminder?ReminderHeight:Workspace()?WorkspaceSize().height:ExpandedHeight;
             canvasWidth=std::max(canvasWidth,std::min(CanvasWidth,std::ceil(contentWidth*1.18f)));
             canvasHeight=std::max(canvasHeight,std::min(CanvasHeight,std::ceil(contentHeight*1.18f)));
@@ -2467,6 +2574,7 @@ struct IslandWindow::Impl {
             break;
         case IslandPage::Reminder: ReminderPage(w, h, content); break;
         case IslandPage::Clipboard: case IslandPage::Files: ToolsView(w,h,content); break;
+        case IslandPage::Applications: ApplicationsView(w,h,content);break;
         }
         canvas->Offset(0, 0);
         if(page==IslandPage::Music)EditHint(content);
@@ -2504,7 +2612,7 @@ struct IslandWindow::Impl {
         const bool next = FullscreenInFront();
         if (next == suppressed) return;
         suppressed = next;
-        if (suppressed) { copyFeedback=false;copiedHit=-1;PresentNotice(false); expanded = hoverExpanded = notificationDetail = false; notice.reset(); queued.clear(); SyncNoticeLayer(); WatchOutside(false); SyncPerformance(); Settle(); }  // Leave at once, no animation over a game.
+        if (suppressed) { CloseClipboardPreview();copyFeedback=false;copiedHit=-1;PresentNotice(false); expanded = hoverExpanded = notificationDetail = false; notice.reset(); queued.clear(); SyncNoticeLayer(); WatchOutside(false); SyncPerformance(); Settle(); }  // Leave at once, no animation over a game.
         else Animate();
         Pulse();
     }
@@ -2519,6 +2627,7 @@ struct IslandWindow::Impl {
         prefs = next;
         if (hwnd && display.topmost!=options.topmost) Stop();
         const bool popupChanged = display.autoPopupEnabled != options.autoPopupEnabled;
+        if (display != options) CloseClipboardPreview();
         display = options;
         todoCacheValid = false;
         calendarInfo.clear();
@@ -2597,6 +2706,7 @@ struct IslandWindow::Impl {
         }
     }
     void Stop() {
+        CloseClipboardPreview();
         CancelToolDrag();toolMotion.Reset();toolMotionAt=0;
         if(hwnd)RemovePropW(hwnd,lume::window_ids::FileDropProp);
         fileDrop.Detach();
@@ -2606,6 +2716,7 @@ struct IslandWindow::Impl {
         copyFeedback=false;copiedHit=-1;
         automaticActiveUntil=0;quietClipboardSequence=0;
         fileIconTarget=nullptr;fileIcons.Stop();
+        applicationIconTarget=nullptr;applicationIcons.Stop();
         ClearNotifications();
         notificationDetail = false;
         notificationScroll = notificationContentHeight = 0;
@@ -2640,12 +2751,23 @@ struct IslandWindow::Impl {
         pressed = hoverHit = -1;
     }
     static LRESULT CALLBACK OutsideProc(int code, WPARAM w, LPARAM l) {
+        if (code == HC_ACTION && w == WM_MOUSEWHEEL) {
+            const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(l);
+            // A non-activating popup must also scroll when Windows routes
+            // wheels to the foreground window instead of the hovered window.
+            for (const auto current : instances) {
+                if (current->hwnd && current->clipboardPreview.Contains(mouse.pt) &&
+                    PostMessageW(current->hwnd, ClipboardPreviewWheelMessage,
+                                 static_cast<WPARAM>(GET_WHEEL_DELTA_WPARAM(mouse.mouseData)), 0))
+                    return 1;
+            }
+        }
         if (code == HC_ACTION &&
             (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN)) {
             const POINT point = reinterpret_cast<const MSLLHOOKSTRUCT*>(l)->pt;
             for(const auto current:instances){
                 RECT rect{};
-                if(current->watchingOutside&&current->hwnd&&!current->menuOpen&&GetWindowRect(current->hwnd,&rect)&&!PtInRect(&rect,point))
+                if(current->watchingOutside&&current->hwnd&&!current->menuOpen&&!current->clipboardPreview.Contains(point)&&GetWindowRect(current->hwnd,&rect)&&!PtInRect(&rect,point))
                     PostMessageW(current->hwnd,OutsideMessage,0,0);
             }
         }
@@ -2661,7 +2783,7 @@ struct IslandWindow::Impl {
         }
     }
     void Expand(bool next, bool byHover = false) {
-        if(!next)CancelToolDrag();
+        if(!next){CloseClipboardPreview();CancelToolDrag();applicationIcons.Suspend();}
         if (!next && notificationDetail) { DismissNotice(); return; }
         if (next && notice && notice->transient && !notice->activate && !notificationDetail) { OpenNotificationDetail(); return; }
         if (!hwnd || expanded == next) return;
@@ -2710,8 +2832,10 @@ struct IslandWindow::Impl {
             if(x>=12&&x<40)return 150;
             float next=40;
             if(tools->clipboardEnabled){if(x>=next&&x<next+28)return 151;next+=28;}
-            if(tools->stashEnabled&&x>=next&&x<next+28)return 152;
+            if(tools->stashEnabled){if(x>=next&&x<next+28)return 152;next+=28;}
+            if(x>=next&&x<next+28)return 153;
         }
+        if(page==IslandPage::Applications){for(const auto& hit:applicationHits)if(Inside(hit.rect,x,y))return hit.action;return 299;}
         if (page == IslandPage::Reminder) {
             if (y >= 54 && y < 78 && x >= width.x - 76) return 540;
             for (std::size_t i = 0; i < reminderRows.size(); ++i) {
@@ -2746,6 +2870,45 @@ struct IslandWindow::Impl {
         }
         return localY < 104 ? 0 : -1;
     }
+    void CloseClipboardPreview() {
+        if (!clipboardPreview.Active()) return;
+        clipboardPreview.Close();
+        if (hwnd) KillTimer(hwnd, ClipboardPreviewTimer);
+    }
+    void TrackClipboardPreview() {
+        if (!hwnd || !visible || !expanded || page != IslandPage::Clipboard || copyFeedback ||
+            notificationDetail || menuOpen || suppressed || pressed >= 0 || toolInteraction.Dragging() ||
+            window_layer::Suppressed(hwnd)) {
+            CloseClipboardPreview();
+            return;
+        }
+        POINT cursor{};
+        if (!GetCursorPos(&cursor)) { CloseClipboardPreview(); return; }
+        RECT row{};
+        std::shared_ptr<const IslandClip> clip;
+        if (WindowFromPoint(cursor) == hwnd) {
+            POINT local = cursor;
+            ScreenToClient(hwnd, &local);
+            const int hit = Hit(MAKELPARAM(local.x,local.y));
+            const int index = hit - ClipboardItemFirst;
+            if (index >= 0 && static_cast<std::size_t>(index) < tools->history.size()) {
+                const auto bounds = std::find_if(toolHits.begin(), toolHits.end(),
+                    [hit](const WorkspaceHit& area) { return area.action == hit; });
+                if (bounds != toolHits.end()) {
+                    const auto& r = bounds->rect;
+                    POINT top{Px(r.x),Px(r.y)}, bottom{Px(r.x+r.width),Px(r.y+r.height)};
+                    ClientToScreen(hwnd,&top);
+                    ClientToScreen(hwnd,&bottom);
+                    row = {top.x,top.y,bottom.x,bottom.y};
+                    clip = tools->history[index];
+                }
+            }
+        }
+        const bool wasActive = clipboardPreview.Active();
+        clipboardPreview.Track(hwnd, std::move(clip), row, display, view.english, cursor);
+        if (!clipboardPreview.Active()) KillTimer(hwnd, ClipboardPreviewTimer);
+        else if (!wasActive && !SetTimer(hwnd, ClipboardPreviewTimer, 16, nullptr)) CloseClipboardPreview();
+    }
     std::optional<dynamic_island::ExpandedWidget> WidgetAt(LPARAM l) const {
         if(!editWidget||!expanded||Expansion()<.9f||notificationDetail||page!=IslandPage::Music)return {};
         const float scale=96.f/static_cast<float>(CanvasDpi());
@@ -2760,6 +2923,7 @@ struct IslandWindow::Impl {
         return {};
     }
     void RefreshTools(bool repaint=true) {
+        CloseClipboardPreview();
         CancelToolDrag();toolMotion.Reset();pressed=hoverHit=-1;
         compactData.files=tools->stashEnabled?static_cast<unsigned>(tools->files.size()):0;
         clipboardOffset=std::min(clipboardOffset,tools->history.size()>5?tools->history.size()-5:0);
@@ -2857,6 +3021,7 @@ struct IslandWindow::Impl {
         Animate();
     }
     void NotifyTools(bool save=true,DWORD clipboardSequence=0){
+        CloseClipboardPreview();
         CancelToolDrag();pressed=-1;
         if(save)tools->Changed();
         for(const auto other:instances)if(other!=this&&other->tools==tools&&other->hwnd)
@@ -2943,6 +3108,18 @@ struct IslandWindow::Impl {
         if(hit==150){SetPage(IslandPage::Music);return;}
         if(hit==151){SetPage(IslandPage::Clipboard);return;}
         if(hit==152){SetPage(IslandPage::Files);return;}
+        if(hit==153){SetPage(IslandPage::Applications);return;}
+        if(hit==ApplicationBack){applicationCollection.clear();applicationCollectionTitle.clear();applicationPage=0;RefreshApplications();Activity();Place();return;}
+        if(hit==ApplicationPrevious||hit==ApplicationNext){TurnApplications(hit==ApplicationNext?1:-1);return;}
+        if(page==IslandPage::Applications&&hit>=ApplicationFirst&&hit<ApplicationFirst+64){
+            const auto index=applicationPage*ApplicationsPerPage()+static_cast<std::size_t>(hit-ApplicationFirst);
+            if(index<applicationEntries.size()){
+                const auto entry=applicationEntries[index];
+                if(entry.collection){applicationCollection=entry.collectionId;applicationCollectionTitle=text::Wide(entry.name);applicationPage=0;RefreshApplications();Activity();Place();}
+                else if(applications.open&&applications.open(entry))Expand(false);
+            }
+            return;
+        }
         if(hit==202){tools->history.clear();clipboardOffset=0;copiedHit=-1;NotifyTools();Place();return;}
         if(hit==203){tools->files.clear();fileOffset=0;compactData.files=0;stagedCount=0;SyncFileIcons();NotifyTools();Place();return;}
         if(hit==204){CopyFiles(tools->files,hit);return;}
@@ -3119,6 +3296,7 @@ struct IslandWindow::Impl {
             DragFinish(drop);self->StageFiles(paths);return 0;
         }
         case WM_CANCELMODE:
+            self->CloseClipboardPreview();
             self->CancelToolDrag();
             if(window_layer::Suppressed(hwnd)) {
                 self->suppressed=true;
@@ -3141,6 +3319,9 @@ struct IslandWindow::Impl {
         case FileIconMessage:
             if(self->fileIconTarget.load()&&self->visible&&self->expanded&&self->page==IslandPage::Files&&!self->animating)self->Place();
             return 0;
+        case ApplicationIconMessage:
+            if(self->applicationIconTarget.load()&&self->visible&&self->expanded&&self->page==IslandPage::Applications&&!self->animating)self->Place();
+            return 0;
         case ToolsChangedMessage: {
             self->copiedHit=-1;
             // Clipboard history is shared across displays. A refresh from a
@@ -3155,6 +3336,8 @@ struct IslandWindow::Impl {
             self->clock.Consumed();
             if (self->animating) self->Frame();
             return 0;
+        case ClipboardPreviewWheelMessage:
+            self->clipboardPreview.Scroll(static_cast<int>(w)); return 0;
         case WM_MOUSEWHEEL: self->Wheel(GET_WHEEL_DELTA_WPARAM(w),false,l); return 0;
         // Tilting the wheel or swiping sideways on a touchpad: right moves to the next page.
         case WM_MOUSEHWHEEL: self->Wheel(-GET_WHEEL_DELTA_WPARAM(w),true,l); return 0;
@@ -3174,6 +3357,10 @@ struct IslandWindow::Impl {
             case CopyFeedbackTimer:
                 if(self->pressed==299&&GetCapture()==hwnd)return 0;
                 KillTimer(hwnd,CopyFeedbackTimer);self->copyFeedback=false;self->copiedHit=-1;self->SyncNoticeLayer();self->Animate();return 0;
+            case ClipboardPreviewTimer:
+                if (self->clipboardPreview.Active()) self->TrackClipboardPreview();
+                else KillTimer(hwnd, ClipboardPreviewTimer);
+                return 0;
             case ClipboardRetryTimer:
                 KillTimer(hwnd,ClipboardRetryTimer);self->CaptureClipboardText();return 0;
             case ToolMotionTimer:
@@ -3255,7 +3442,10 @@ struct IslandWindow::Impl {
                 return 0;
             case CollapseTimer:
                 KillTimer(hwnd, CollapseTimer);
-                if (!self->hovered) self->Expand(false);
+                if (!self->hovered) {
+                    if (self->clipboardPreview.Active()) SetTimer(hwnd, CollapseTimer, 350, nullptr);
+                    else self->Expand(false);
+                }
                 return 0;
             case NoticeTimer:
                 KillTimer(hwnd, NoticeTimer);
@@ -3271,6 +3461,7 @@ struct IslandWindow::Impl {
             }
             break;
         case WM_LBUTTONDOWN:
+            self->CloseClipboardPreview();
             self->pressed = self->Hit(l);
             self->pressPoint={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
             if (self->pressed >= 0) SetCapture(hwnd);
@@ -3308,6 +3499,7 @@ struct IslandWindow::Impl {
                 self->hoverHit = hit;
                 if (!self->animating) self->Place();
             }
+            self->TrackClipboardPreview();
             TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
             TrackMouseEvent(&tracking);
             return 0;
@@ -3336,6 +3528,7 @@ struct IslandWindow::Impl {
             break;
         case WM_CONTEXTMENU: return 0;
         case WM_RBUTTONUP: {
+            self->CloseClipboardPreview();
             self->hoverHit = self->Hit(l);
             const auto widget=self->WidgetAt(l);
             POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
@@ -3347,20 +3540,24 @@ struct IslandWindow::Impl {
             return 0;
         }
         case WM_DPICHANGED:
+            self->CloseClipboardPreview();
             self->InvalidateDisplayTiming();
             self->dpi = HIWORD(w);
             self->SyncFileIcons();
             if(self->canvas)self->Animate();
             return 0;
         case WM_DISPLAYCHANGE:
+            self->CloseClipboardPreview();
             self->InvalidateDisplayTiming();
             self->Place();
             return 0;
         case WM_SETTINGCHANGE:
+            self->CloseClipboardPreview();
             self->InvalidateDisplayTiming();
             break;
         case WM_CLOSE: if (self->act) self->act(dynamic_island::Action::Close); return 0;
         case WM_NCDESTROY:
+            self->CloseClipboardPreview();
             if (!self->display.topmost) desktop_level::Forget(hwnd);
             RemovePropW(hwnd, lume::window_ids::DesktopWidgetProp);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -3374,6 +3571,10 @@ struct IslandWindow::Impl {
 IslandWindow::IslandWindow(HINSTANCE i, Act act, std::function<bool()> allow, EditWidget edit)
     : impl_(std::make_unique<Impl>(i, std::move(act), std::move(allow), std::move(edit))) {}
 IslandWindow::~IslandWindow() = default;
+void IslandWindow::SetApplicationSource(IslandApplicationSource value){
+    impl_->applications=std::move(value);impl_->applicationPage=0;impl_->applicationCollection.clear();impl_->applicationCollectionTitle.clear();
+    if(impl_->page==IslandPage::Applications){impl_->RefreshApplications();if(impl_->hwnd)impl_->Place();}
+}
 void IslandWindow::SetToolsData(std::shared_ptr<IslandToolsData> value){
     if(!value)return;
     impl_->tools=std::move(value);impl_->clipboardOffset=impl_->fileOffset=0;
@@ -3386,6 +3587,7 @@ bool IslandWindow::Start(const widget::Preferences& p, const IslandDisplay& d) {
 void IslandWindow::SetMonitor(const IslandMonitor& monitor) {
     if(impl_->targetMonitor&&*impl_->targetMonitor==monitor)return;
     impl_->targetMonitor=monitor;
+    impl_->CloseClipboardPreview();
     impl_->InvalidateDisplayTiming();
     if(!impl_->hwnd)return;
     impl_->DetachGlass();

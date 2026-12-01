@@ -40,6 +40,41 @@ set_target_properties(lume-island-notification-receiver-test PROPERTIES RUNTIME_
 lume_enable_native_warnings(lume-island-notification-receiver-test)
 add_test(NAME lume-island-notification-receiver-test COMMAND lume-island-notification-receiver-test)
 set_tests_properties(lume-island-notification-receiver-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
+target_sources(lume-island-notification-receiver-test PRIVATE ../../platform/windows/dynamic_island/wechat_preview.cpp)
+target_link_libraries(lume-island-notification-receiver-test PRIVATE uiautomationcore)
+
+add_executable(lume-wechat-preview-test wechat_preview_test.cpp
+  ../../platform/windows/dynamic_island/wechat_preview.cpp
+  ../../platform/windows/dynamic_island/notification_receiver.cpp
+  ../../platform/windows/diagnostics/runtime_log.cpp)
+target_include_directories(lume-wechat-preview-test PRIVATE ../..)
+target_compile_definitions(lume-wechat-preview-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-wechat-preview-test PRIVATE runtimeobject user32 ole32 oleaut32 dbghelp uiautomationcore)
+lume_enable_native_warnings(lume-wechat-preview-test)
+add_test(NAME lume-wechat-preview-test COMMAND lume-wechat-preview-test)
+set_tests_properties(lume-wechat-preview-test PROPERTIES TIMEOUT 15 LABELS "isolated;dynamic-island")
+
+set(wechat_fixture "${CMAKE_BINARY_DIR}/wechat-fixture/WeChat.exe")
+add_custom_command(OUTPUT "${wechat_fixture}"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/wechat-fixture"
+  COMMAND "$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /codepage:65001
+    "/out:${wechat_fixture}"
+    "/reference:$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/WPF/PresentationFramework.dll"
+    "/reference:$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/WPF/PresentationCore.dll"
+    "/reference:$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/WPF/WindowsBase.dll"
+    "/reference:$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/WPF/UIAutomationTypes.dll"
+    /reference:System.Xaml.dll
+    WeChatPreviewFixture.cs
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  DEPENDS WeChatPreviewFixture.cs VERBATIM)
+add_custom_target(lume-wechat-preview-fixture DEPENDS "${wechat_fixture}")
+add_executable(lume-wechat-preview-integration-test wechat_preview_integration_test.cpp)
+target_link_libraries(lume-wechat-preview-integration-test PRIVATE lume-dynamic-island)
+target_compile_definitions(lume-wechat-preview-integration-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_dependencies(lume-wechat-preview-integration-test lume-wechat-preview-fixture)
+lume_enable_native_warnings(lume-wechat-preview-integration-test)
+add_test(NAME lume-wechat-preview-integration-test COMMAND lume-wechat-preview-integration-test "${wechat_fixture}")
+set_tests_properties(lume-wechat-preview-integration-test PROPERTIES TIMEOUT 35 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
 add_executable(lume-island-notification-audio-test island_notification_audio_test.cpp)
 target_include_directories(lume-island-notification-audio-test PRIVATE ../..)
 target_compile_features(lume-island-notification-audio-test PRIVATE cxx_std_17)
@@ -162,3 +197,28 @@ target_link_libraries(lume-island-interaction-probe PRIVATE lume-dynamic-island 
 set_target_properties(lume-island-interaction-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 add_dependencies(lume-island-interaction-probe lume-ui-assets)
 lume_enable_native_warnings(lume-island-interaction-probe)
+
+add_executable(lume-island-clip-preview-decode-test island_clip_preview_decode_test.cpp)
+target_compile_definitions(lume-island-clip-preview-decode-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-island-clip-preview-decode-test PRIVATE lume-dynamic-island ole32 windowscodecs)
+set_target_properties(lume-island-clip-preview-decode-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-island-clip-preview-decode-test)
+add_test(NAME lume-island-clip-preview-decode-test COMMAND lume-island-clip-preview-decode-test)
+set_tests_properties(lume-island-clip-preview-decode-test PROPERTIES TIMEOUT 15 LABELS "isolated;dynamic-island")
+
+add_executable(lume-island-clip-preview-window-test island_clip_preview_window_test.cpp)
+target_compile_definitions(lume-island-clip-preview-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-island-clip-preview-window-test PRIVATE lume-dynamic-island ole32)
+lume_enable_native_warnings(lume-island-clip-preview-window-test)
+add_test(NAME lume-island-clip-preview-window-test COMMAND lume-island-clip-preview-window-test)
+set_tests_properties(lume-island-clip-preview-window-test PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
+
+foreach(name notification-text apps)
+  string(REPLACE "-" "_" source_name "${name}")
+  add_executable(lume-island-${name}-test island_${source_name}_test.cpp)
+  target_compile_definitions(lume-island-${name}-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(lume-island-${name}-test PRIVATE lume-dynamic-island ole32 gdiplus)
+  lume_enable_native_warnings(lume-island-${name}-test)
+  add_test(NAME lume-island-${name}-test COMMAND lume-island-${name}-test)
+  set_tests_properties(lume-island-${name}-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
+endforeach()

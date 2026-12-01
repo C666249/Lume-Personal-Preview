@@ -15,8 +15,8 @@ $install = if (Test-Path -LiteralPath $vswhere) {
 if (-not $install -and (Test-Path -LiteralPath 'C:\BuildTools\VC\Auxiliary\Build\vcvarsall.bat')) {
     $install = 'C:\BuildTools'
 }
-$vcvars = Join-Path $install 'VC\Auxiliary\Build\vcvarsall.bat'
-if (-not (Test-Path -LiteralPath $vcvars)) { throw 'Existing MSVC x86/x64 build tools are required; this script does not install them.' }
+$vcvars = if ($env:LUME_PORTABLE_TOOLCHAIN) { '' } else { Join-Path $install 'VC\Auxiliary\Build\vcvarsall.bat' }
+if (-not $env:LUME_PORTABLE_TOOLCHAIN -and -not (Test-Path -LiteralPath $vcvars)) { throw 'Existing MSVC x86/x64 build tools are required; this script does not install them.' }
 $bitsList = if ($Architecture -eq 'Both') { @('32','64') } else { @($Architecture) }
 foreach ($bits in $bitsList) {
     $build = Join-Path $output "minimize-host-build-$bits"
@@ -24,7 +24,9 @@ foreach ($bits in $bitsList) {
     $machine = if ($bits -eq '32') { 'x86' } else { 'x64' }
     $testing = if ($IncludeVerification) { 'ON' } else { 'OFF' }
     $targets = if ($IncludeVerification) { 'LumeMinimizeHost lume-minimize-animation-runtime-test' } else { 'LumeMinimizeHost' }
-    $command = '""{0}" {1} >nul && set "VSLANG=1033" && cmake -S "{2}" -B "{3}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING={4} && cmake --build "{3}" --target {5} --parallel 2"' -f $vcvars,$machine,$source,$build,$testing,$targets
+    $setup = if ($env:LUME_PORTABLE_TOOLCHAIN) { Join-Path $env:LUME_PORTABLE_TOOLCHAIN "setup_$machine.bat" } else { $vcvars }
+    $setupArgument = if ($env:LUME_PORTABLE_TOOLCHAIN) { '' } else { $machine }
+    $command = '""{0}" {1} >nul && set "VSLANG=1033" && cmake -S "{2}" -B "{3}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING={4} && cmake --build "{3}" --target {5} --parallel 2"' -f $setup,$setupArgument,$source,$build,$testing,$targets
     & $env:COMSPEC /d /s /c $command *> $buildLog
     if ($LASTEXITCODE -ne 0) {
         Get-Content -LiteralPath $buildLog -Tail 50

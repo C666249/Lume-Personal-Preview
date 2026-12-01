@@ -6,6 +6,7 @@
 #include "core/widget/widget_preferences.h"
 #include "core/calendar/calendar_date.h"
 #include "core/performance/performance_metrics.h"
+#include "core/dock/dock_model.h"
 #include "platform/windows/widget_ui/widget_canvas.h"
 #include <windows.h>
 #include <functional>
@@ -53,7 +54,14 @@ enum class IslandClockStyle { Simple, Progress, Digital, Date, Flip, Pixel };
 enum class IslandCalendarStyle { Default, ChineseAlmanac };
 enum class IslandCountdownStyle { Standard, Violet };
 // Playback includes an idle empty state; active reminders have their own view.
-enum class IslandPage { Music, Reminder, Clipboard, Files };
+enum class IslandPage { Music, Reminder, Clipboard, Files, Applications };
+struct IslandApplicationSource {
+    // Empty collection id returns the same root entries as the Dock launchpad,
+    // with currently running apps supplied by the host where appropriate.
+    std::function<std::vector<dock::Entry>(const std::string& collection)> entries;
+    std::function<std::shared_ptr<const WidgetBitmap>(const dock::Entry&)> icon;
+    std::function<bool(const dock::Entry&)> open;
+};
 struct IslandTodo {
     std::string id;
     std::wstring title, time;
@@ -149,6 +157,7 @@ public:
     IslandWindow(HINSTANCE, Act, std::function<bool()> notificationAllowed = {}, EditWidget = {});
     ~IslandWindow();
     void SetToolsData(std::shared_ptr<IslandToolsData>);
+    void SetApplicationSource(IslandApplicationSource);
     // Reconcile shared tool preferences/data after a management-page command.
     void RefreshTools();
     bool Start(const widget::Preferences&, const IslandDisplay& = {});

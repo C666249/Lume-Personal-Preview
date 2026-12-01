@@ -172,6 +172,8 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
            value.reflectionRatio >= 0 && value.reflectionRatio <= 100 &&
            value.reflectionTransparency >= 0 && value.reflectionTransparency <= 100 &&
            value.animationDuration>=50 && value.animationDuration<=2000 &&
+           (value.animationEffect=="genie" || value.animationEffect=="spring" || value.animationEffect=="flip" ||
+            value.animationEffect=="fold" || value.animationEffect=="fade") &&
            value.launchpadScale>=MinLaunchpadScale&&value.launchpadScale<=MaxLaunchpadScale&&
            value.launchpadIconScale>=MinLaunchpadIconScale&&value.launchpadIconScale<=MaxLaunchpadIconScale&&
            ValidSummonShortcut(value.summonShortcutCode)&&
@@ -193,7 +195,7 @@ bool Encode(const Preferences& value, std::string& output) {
                          {"reflectionRatio", value.reflectionRatio}, {"reflectionTransparency", value.reflectionTransparency},
                          {"systemTray", value.systemTray}, {"controlCenter", value.controlCenter}, {"showRunning", value.showRunning}, {"runningPreview", value.runningPreview},
                          {"animation",value.animation},{"animateRestore",value.animateRestore},{"animateLaunch",value.animateLaunch},
-                         {"animateClose",value.animateClose},{"animationDuration",value.animationDuration},
+                         {"animateClose",value.animateClose},{"animationDuration",value.animationDuration},{"animationEffect",value.animationEffect},
                          {"screen", value.screen}, {"summonEnabled", value.summonEnabled}, {"summonShortcutCode", value.summonShortcutCode},
                          {"iconScale", value.iconScale},
                          {"launchpadScale",value.launchpadScale},{"launchpadIconScale",value.launchpadIconScale},
@@ -226,6 +228,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("launchpadMaximized") ? 1 : 0;
         optional += json.contains("showStartMenu") ? 1 : 0;
         optional += json.contains("animationDuration") ? 1 : 0;
+        optional += json.contains("animationEffect") ? 1 : 0;
         optional += json.contains("edge") ? 1 : 0;
         for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
@@ -233,6 +236,10 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         if (json.size() != 5u + optional || !json.contains("version") || json.at("version") != 1 ||
             !json.at("enabled").is_boolean() || !json.at("frosted").is_boolean()) return false;
         Preferences value;
+        if (json.contains("animationEffect")) {
+            if (!json.at("animationEffect").is_string()) return false;
+            value.animationEffect=json.at("animationEffect").get<std::string>();
+        }
         value.enabled = json.at("enabled").get<bool>();
         value.frosted = json.at("frosted").get<bool>();
         for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled"})
