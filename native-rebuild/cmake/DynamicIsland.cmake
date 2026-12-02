@@ -11,6 +11,7 @@ add_library(lume-dynamic-island STATIC
   platform/windows/dynamic_island/island_window.cpp
   platform/windows/dynamic_island/island_tools_data.cpp
   platform/windows/dynamic_island/island_clip_preview.cpp
+  platform/windows/dynamic_island/island_clip_drag.cpp
   platform/windows/dynamic_island/compact_widgets.cpp
   platform/windows/dynamic_island/island_preview.cpp
   platform/windows/dynamic_island/system_media_session.cpp

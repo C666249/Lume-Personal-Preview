@@ -1,8 +1,8 @@
 # Lume Desktop
 
-**社区修改版 V4。** 新增弹性缩放、卡片翻转、折叠收起、柔和缩放，保留神灯动画、剪贴板悬停详情、微信通知和灵动岛第四个应用页面。
+**社区修改版 V5。** 剪贴板长按约 0.4 秒后可拖出文字、原尺寸截图和文件，保留悬停详情、单击复制、快速排序，以及 V4 的五种 Dock 动画、微信通知和应用第四页。
 
-**[下载本修改版 Windows x64 安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [功能与升级说明](DOCK-ANIMATIONS-V4.md) · [验证范围](docs/verification-v4.md)
+**[下载本修改版 Windows x64 安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [长按拖出及升级说明](CLIPBOARD-DRAG-V5.md) · [V5 验证范围](docs/verification-v5.md) · [V4 动画](DOCK-ANIMATIONS-V4.md)
 
 本仓库由原项目修改而来，并非官方发布。下方原始项目介绍和官方来源保留。
 

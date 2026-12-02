@@ -185,6 +185,30 @@ bool IslandClip::Same(const IslandClip& other) const {
     return hash(*this)==hash(other);
 }
 std::vector<unsigned char> IslandClip::ImageData() const {return image.empty()&&loadImage?loadImage():image;}
+std::vector<unsigned char> EncodeIslandClipPng(const IslandClip& clip) {
+    if(clip.kind!=IslandClip::Kind::Image)return {};
+    const auto bytes=clip.ImageData();
+    ComPtr<IWICImagingFactory> factory;ComPtr<IWICBitmapFrameDecode> source;
+    if(!ImageFrame(bytes,clip.imageType,factory,source))return {};
+    if(clip.imageType==IslandClip::ImageType::Png)return bytes;
+    UINT width=0,height=0;source->GetSize(&width,&height);
+    ComPtr<IStream> stream;ComPtr<IWICBitmapEncoder> encoder;ComPtr<IWICBitmapFrameEncode> frame;
+    ComPtr<IWICFormatConverter> converted;
+    if(FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream))||
+       FAILED(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder))||
+       FAILED(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache))||
+       FAILED(encoder->CreateNewFrame(&frame,nullptr))||FAILED(frame->Initialize(nullptr))||
+       FAILED(frame->SetSize(width,height)))return {};
+    WICPixelFormatGUID format=GUID_WICPixelFormat32bppBGRA;
+    if(FAILED(frame->SetPixelFormat(&format))||FAILED(factory->CreateFormatConverter(&converted))||
+       FAILED(converted->Initialize(source.Get(),format,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))||
+       FAILED(frame->WriteSource(converted.Get(),nullptr))||FAILED(frame->Commit())||FAILED(encoder->Commit()))return {};
+    STATSTG stat{};HGLOBAL memory=nullptr;
+    if(FAILED(stream->Stat(&stat,STATFLAG_NONAME))||!stat.cbSize.QuadPart||stat.cbSize.QuadPart>MaxImage||
+       FAILED(GetHGlobalFromStream(stream.Get(),&memory)))return {};
+    const auto* data=static_cast<const unsigned char*>(GlobalLock(memory));if(!data)return {};
+    std::vector<unsigned char> png(data,data+static_cast<std::size_t>(stat.cbSize.QuadPart));GlobalUnlock(memory);return png;
+}
 IslandClipImagePreview DecodeIslandClipPreview(const IslandClip& clip, unsigned maxWidth, unsigned maxHeight) {
     if (clip.kind != IslandClip::Kind::Image || !maxWidth || !maxHeight) return {};
     const auto bytes = clip.ImageData();

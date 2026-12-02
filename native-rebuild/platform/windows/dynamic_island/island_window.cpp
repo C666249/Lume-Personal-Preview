@@ -8,6 +8,8 @@
 #include "platform/windows/dynamic_island/notification_text.h"
 #include "platform/windows/dynamic_island/island_tools_data.h"
 #include "platform/windows/dynamic_island/island_clip_preview.h"
+#include "platform/windows/dynamic_island/island_clip_drag.h"
+#include "core/dynamic_island/clipboard_gesture.h"
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
@@ -264,6 +266,7 @@ struct IslandWindow::Impl {
     bool expanded = false, hoverExpanded = false, hovered = false, suppressed = false, visible = false;
     int pressed = -1, hoverHit = -1;
     POINT pressPoint{};
+    dynamic_island::ClipboardGesture clipboardGesture;
     bool draggingFile=false;
     bool homeSelectedExplicitly=false;
     std::optional<dynamic_island::ExpandedWidget> hoveredWidget;
@@ -1186,7 +1189,12 @@ struct IslandWindow::Impl {
         return {GET_X_LPARAM(l)*scale-viewSlide,GET_Y_LPARAM(l)*scale};
     }
     void CancelToolDrag() {
-        if(!toolInteraction.Dragging())return;
+        const bool pending=clipboardGesture.Id()!=0;
+        clipboardGesture.Reset();
+        if(!toolInteraction.Dragging()){
+            if(pending){pressed=-1;if(hwnd&&GetCapture()==hwnd)ReleaseCapture();}
+            return;
+        }
         toolInteraction.EndDrag();toolInteraction.Clear();toolPointer.reset();toolPrimary.clear();toolDragOrigin.clear();
         pressed=-1;hoverHit=-1;
         if(hwnd&&GetCapture()==hwnd)ReleaseCapture();
@@ -1286,6 +1294,25 @@ struct IslandWindow::Impl {
             const auto held=std::find(tools->files.begin(),tools->files.end(),path);
             if(held!=tools->files.end())RemoveStaged(static_cast<std::size_t>(held-tools->files.begin()));
         }
+        if(hwnd){Hover(false);Activity();Animate();}
+    }
+    void DragClipboardOutside() {
+        const auto clip=tools->FindClip(clipboardGesture.Id());
+        if(!clip)return;
+        CloseClipboardPreview();draggingFile=true;CancelToolDrag();pressed=-1;
+        if(GetCapture()==hwnd)ReleaseCapture();
+        KillTimer(hwnd,CollapseTimer);
+        const auto copy=[this,clip]{
+            if(!hwnd)return false;
+            if(clip->kind==IslandClip::Kind::Files){
+                auto copied=*clip;copied.effect=DROPEFFECT_COPY;
+                if(!WriteIslandClipboard(hwnd,copied))return false;
+            }else if(!WriteIslandClipboard(hwnd,*clip))return false;
+            selfCopySequence=tools->selfCopySequence=GetClipboardSequenceNumber();return true;
+        };
+        if(tools->dragClipboard)tools->dragClipboard(hwnd,clip);
+        else DragIslandClipboard(hwnd,*clip,copy);
+        draggingFile=false;
         if(hwnd){Hover(false);Activity();Animate();}
     }
     void DrawToolDelete(WidgetRect r,int hit,float alpha) {
@@ -2877,7 +2904,7 @@ struct IslandWindow::Impl {
     }
     void TrackClipboardPreview() {
         if (!hwnd || !visible || !expanded || page != IslandPage::Clipboard || copyFeedback ||
-            notificationDetail || menuOpen || suppressed || pressed >= 0 || toolInteraction.Dragging() ||
+            notificationDetail || menuOpen || suppressed || draggingFile || pressed >= 0 || toolInteraction.Dragging() ||
             window_layer::Suppressed(hwnd)) {
             CloseClipboardPreview();
             return;
@@ -3464,9 +3491,17 @@ struct IslandWindow::Impl {
             self->CloseClipboardPreview();
             self->pressed = self->Hit(l);
             self->pressPoint={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+            self->clipboardGesture.Reset();
+            if(self->page==IslandPage::Clipboard&&self->pressed>=ClipboardItemFirst&&
+               self->pressed<ClipboardItemFirst+static_cast<int>(self->tools->history.size()))
+                self->clipboardGesture.Begin(self->tools->history[self->pressed-ClipboardItemFirst]->id,GetTickCount64(),
+                                             self->pressPoint.x,self->pressPoint.y);
             if (self->pressed >= 0) SetCapture(hwnd);
             return 0;
         case WM_MOUSEMOVE: {
+            if((w&MK_LBUTTON)&&GetCapture()==hwnd&&self->clipboardGesture.Move(GetTickCount64(),
+               GET_X_LPARAM(l),GET_Y_LPARAM(l),GetSystemMetrics(SM_CXDRAG),GetSystemMetrics(SM_CYDRAG))==
+               dynamic_island::ClipboardGesture::Intent::Export){self->DragClipboardOutside();return 0;}
             if((w&MK_LBUTTON)&&GetCapture()==hwnd&&
                ((self->pressed>=ClipboardItemFirst&&self->pressed<ClipboardItemFirst+static_cast<int>(IslandClipboardMaxLimit))||
                 (self->pressed>=3100&&self->pressed<3132))&&

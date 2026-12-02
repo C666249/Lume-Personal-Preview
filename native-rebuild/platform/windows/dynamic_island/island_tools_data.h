@@ -41,6 +41,7 @@ struct IslandClipImagePreview {
 // Reads the original PNG/DIB, preserving its aspect ratio and dimensions.
 // Call on a COM-initialized worker. maxWidth/maxHeight are physical pixels.
 IslandClipImagePreview DecodeIslandClipPreview(const IslandClip&, unsigned maxWidth, unsigned maxHeight);
+std::vector<unsigned char> EncodeIslandClipPng(const IslandClip&);
 enum class IslandClipboardRead { Ready, Busy, Excluded, Unsupported };
 IslandClipboardRead ReadIslandClipboard(HWND,IslandClip&);
 bool WriteIslandClipboard(HWND,const IslandClip&);
@@ -56,6 +57,8 @@ public:
     std::vector<std::wstring> files;
     // Optional host port; production uses the disposable Shell helper.
     std::function<void(const std::wstring&)> openFile;
+    // Optional transfer port; the Shell uses the native clipboard OLE source.
+    std::function<void(HWND,std::shared_ptr<const IslandClip>)> dragClipboard;
     // UI-thread observer; disk workers only persist immutable snapshots.
     std::function<void()> onChanged;
     DWORD selfCopySequence=0;
