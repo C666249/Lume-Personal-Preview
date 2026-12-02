@@ -129,7 +129,7 @@ struct DynamicIslandSession::Impl {
         const auto path=std::filesystem::u8path(options.preferencesPath);
         tools=std::make_shared<IslandToolsData>(!f&&path.is_absolute()?std::filesystem::path(path.wstring()+L".tools"):std::filesystem::path{});
         const auto& toolSettings=toolsPreferences.Snapshot();
-        tools->ApplyPreferences(toolSettings.clipboardEnabled,toolSettings.stashEnabled,static_cast<std::size_t>(toolSettings.clipboardLimit));
+        tools->ApplyPreferences(toolSettings.clipboardEnabled,toolSettings.stashEnabled,static_cast<std::size_t>(toolSettings.clipboardLimit),static_cast<unsigned>(toolSettings.clipboardDragHoldMs));
         toolsError=toolsPreferences.Error();
         tools->onChanged=[this]{ToolsChanged();};
         window.SetToolsData(tools);
@@ -431,7 +431,7 @@ struct DynamicIslandSession::Impl {
         }
         const auto& p=toolsPreferences.Snapshot();
         const Json state{{"version",1},{"type","island-tools-state"},
-            {"preferences",{{"clipboardEnabled",p.clipboardEnabled},{"stashEnabled",p.stashEnabled},{"clipboardLimit",p.clipboardLimit}}},
+            {"preferences",{{"clipboardEnabled",p.clipboardEnabled},{"stashEnabled",p.stashEnabled},{"clipboardLimit",p.clipboardLimit},{"clipboardDragHoldMs",p.clipboardDragHoldMs}}},
             {"revision",toolsRevision},{"items",std::move(items)},{"stashCount",tools->files.size()},
             {"result",result},{"saved",saved},{"error",toolsError}};
         const auto encoded=state.dump(-1,' ',true);return {encoded.begin(),encoded.end()};
@@ -499,12 +499,13 @@ struct DynamicIslandSession::Impl {
             const auto key=message["key"].get<std::string>();const auto& value=message["value"];
             if(key=="clipboardEnabled"&&value.is_boolean())next.clipboardEnabled=value.get<bool>();
             else if(key=="stashEnabled"&&value.is_boolean())next.stashEnabled=value.get<bool>();
+            else if(key=="clipboardDragHoldMs"&&value.is_number_integer()&&value>=50&&value<=2000)next.clipboardDragHoldMs=value.get<int>();
             else if(key=="clipboardLimit"&&value.is_number_integer()&&value>=1&&value<=1000)next.clipboardLimit=value.get<int>();
             else return invalid();
             ++toolsRevision;
             if(!toolsPreferences.Commit(next)){toolsError=toolsPreferences.Error();return ToolsState(result,false);}
             toolsError.clear();toolsApplying=true;
-            tools->ApplyPreferences(next.clipboardEnabled,next.stashEnabled,static_cast<std::size_t>(next.clipboardLimit));
+            tools->ApplyPreferences(next.clipboardEnabled,next.stashEnabled,static_cast<std::size_t>(next.clipboardLimit),static_cast<unsigned>(next.clipboardDragHoldMs));
             EachWindow([](auto& target){target.RefreshTools();});toolsApplying=false;
             return ToolsState(result,true);
         }

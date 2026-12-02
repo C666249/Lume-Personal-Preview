@@ -7,16 +7,22 @@ using Json = nlohmann::json;
 constexpr std::size_t MaxFileBytes = 1024;
 Json Encode(const IslandToolsSettings& value) {
     return {{"clipboardEnabled", value.clipboardEnabled}, {"stashEnabled", value.stashEnabled},
-        {"clipboardLimit", value.clipboardLimit}};
+        {"clipboardLimit", value.clipboardLimit},{"clipboardDragHoldMs",value.clipboardDragHoldMs}};
 }
 bool Decode(const Json& value, IslandToolsSettings& out) {
-    if (!value.is_object() || value.size() != 3 || !value.contains("clipboardEnabled") ||
+    if (!value.is_object() || value.size() != (value.contains("clipboardDragHoldMs")?4u:3u) || !value.contains("clipboardEnabled") ||
         !value["clipboardEnabled"].is_boolean() || !value.contains("stashEnabled") ||
         !value["stashEnabled"].is_boolean() || !value.contains("clipboardLimit") ||
         !value["clipboardLimit"].is_number_integer() || value["clipboardLimit"] < 1 ||
         value["clipboardLimit"] > 1000) return false;
-    out = {value["clipboardEnabled"].get<bool>(), value["stashEnabled"].get<bool>(),
+    IslandToolsSettings parsed{value["clipboardEnabled"].get<bool>(), value["stashEnabled"].get<bool>(),
         value["clipboardLimit"].get<int>()};
+    if(value.contains("clipboardDragHoldMs")){
+        const auto& delay=value["clipboardDragHoldMs"];
+        if(!delay.is_number_integer()||delay<50||delay>2000)return false;
+        parsed.clipboardDragHoldMs=delay.get<int>();
+    }
+    out=parsed;
     return true;
 }
 }
@@ -34,7 +40,7 @@ void IslandToolsPreferences::Load() {
     error_ = "load";
 }
 bool IslandToolsPreferences::Commit(const IslandToolsSettings& next) {
-    if (next.clipboardLimit < 1 || next.clipboardLimit > 1000) { error_ = "invalid"; return false; }
+    if (next.clipboardLimit < 1 || next.clipboardLimit > 1000 || next.clipboardDragHoldMs<50 || next.clipboardDragHoldMs>2000) { error_ = "invalid"; return false; }
     if (path_.empty()) { error_ = "save"; return false; }
     const auto temporary = path_ + ".tmp";
     const auto data = Json{{"version", 1}, {"preferences", Encode(next)}}.dump();

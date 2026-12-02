@@ -64,7 +64,8 @@ public:
     DWORD selfCopySequence=0;
     bool clipboardEnabled=true,stashEnabled=true;
     std::size_t clipboardLimit=IslandClipboardLimit;
-    void ApplyPreferences(bool clipboard,bool stash,std::size_t limit);
+    unsigned clipboardDragHoldMs=200;
+    void ApplyPreferences(bool clipboard,bool stash,std::size_t limit,unsigned holdMs=200);
     bool Remember(IslandClip);
     std::shared_ptr<const IslandClip> FindClip(std::uint64_t id) const;
     bool RemoveClip(std::uint64_t id);

@@ -1,3 +1,5 @@
+> 社区 V6：生产更新源已改为 C666249/Lume-Personal-Preview 的 GitHub Releases API；详见仓库根目录 PERSONAL-UPDATES-V6.md。以下官方 updates.json 示例为保留的上游架构和兼容测试说明。
+
 # 应用设置后端
 
 本模块不依赖账号、WebView、壁纸模块或 mpv。与壁纸的唯一连接是调用方注入的

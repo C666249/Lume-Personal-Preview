@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include "vendor/nlohmann/json.hpp"
 using namespace lume::application_settings;
 namespace {
 void Check(bool ok, const char* reason) {
@@ -9,7 +10,26 @@ void Check(bool ok, const char* reason) {
 }
 }
 int main() {
-    Check(std::string(CurrentVersion) == "1.1.5", "new workspace identifies the 1.1.5 release");
+    Check(std::string(CurrentVersion) == "1.1.5.6", "personal revision has its own update version");
+    auto github=nlohmann::json{{"tag_name","v1.1.5-preview.7"},{"draft",false},{"prerelease",false},
+        {"assets",nlohmann::json::array({{{"name","Lume-Preview-V7-Setup-x64.exe"},{"state","uploaded"},{"size",1024},
+        {"browser_download_url","https://github.com/C666249/Lume-Personal-Preview/releases/download/v1.1.5-preview.7/Lume-Preview-V7-Setup-x64.exe"},
+        {"digest","sha256:"+std::string(64,'a')}}})}};
+    const auto personal=EvaluateGitHubRelease(github.dump());
+    Check(personal.error.empty()&&personal.update.status=="available"&&personal.update.version=="1.1.5.7"&&personal.installer.size==1024,
+          "GitHub release maps to numeric revision and verified installer");
+    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.7").update.status=="current","equal revisions are current");
+    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.8").update.status=="current","older release cannot downgrade");
+    for(const auto* bad:{"https://github.com/other/repo/releases/download/v1/x.exe", "https://github.com/C666249/Lume-Personal-Preview.evil/releases/download/a/b.exe"}){
+        auto invalid=github;invalid["assets"][0]["browser_download_url"]=bad;
+        Check(!EvaluateGitHubRelease(invalid.dump()).error.empty(),"foreign installer rejected");
+    }
+    auto missingHash=github;missingHash["assets"][0]["digest"]=nullptr;
+    Check(!EvaluateGitHubRelease(missingHash.dump()).error.empty(),"missing GitHub hash blocks installation");
+    auto draft=github;draft["draft"]=true;Check(!EvaluateGitHubRelease(draft.dump()).error.empty(),"draft release blocked");
+    Check(IsUpdateRedirectUrl("https://release-assets.githubusercontent.com/github-production-release-asset/123/a?sig=abc"),"GitHub asset CDN accepted");
+    for(const auto* bad:{"http://release-assets.githubusercontent.com/github-production-release-asset/a","https://release-assets.githubusercontent.com.evil/a", "https://user@release-assets.githubusercontent.com/github-production-release-asset/a"})
+        Check(!IsUpdateRedirectUrl(bad),"redirect origin is restricted");
     Check(CompareVersions(CurrentVersion,"1.0.3.3")==1,"1.1.5 supersedes four-segment 1.0.3.3");
     Check(CompareVersions("1.0.3.2", "1.0.2.1") == 1, "release is newer than the accepted baseline");
     Check(CompareVersions("1.0.3.2", "1.0.3") == 1, "fourth version segment identifies the patch release");

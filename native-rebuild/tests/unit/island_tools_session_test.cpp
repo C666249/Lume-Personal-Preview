@@ -154,7 +154,8 @@ void Preferences() {
     Files files;files.values["island.json"]="main settings remain separate";
     shell::IslandToolsPreferences preferences(files,"island.json");
     Check(files.writes==0&&preferences.Snapshot().clipboardLimit==20&&preferences.Error().empty(),"fresh tools settings are read-only defaults");
-    const shell::IslandToolsSettings next{false,false,1000};
+    Check(preferences.Snapshot().clipboardDragHoldMs==200,"new hold default is 0.2 seconds");
+    const shell::IslandToolsSettings next{false,false,1000,650};
     Check(preferences.Commit(next),"all settings atomically save");
     const auto original=files.values["island.json.tools-settings"];
     Check(files.values["island.json"]=="main settings remain separate"&&!files.Exists("island.json.tools-settings.tmp"),"tools save neither touches main preferences nor leaves a temporary file");
@@ -167,6 +168,8 @@ void Preferences() {
     files.failWrite=files.failRename=false;
     Check(!preferences.Commit({true,true,0})&&!preferences.Commit({true,true,1001}),"native preference storage independently rejects capacity bounds");
     shell::IslandToolsPreferences reopened(files,"island.json");
+    Check(reopened.Snapshot().clipboardDragHoldMs==650,"custom hold duration survives reopening");
+    Check(!preferences.Commit({true,true,20,49})&&!preferences.Commit({true,true,20,2001}),"hold bounds are independently validated");
     Check(files.lastLimit==1024&&reopened.Snapshot().clipboardLimit==1000&&!reopened.Snapshot().stashEnabled,"bounded preferences reload preserves the confirmed choices");
     for(const auto& invalid:std::vector<std::string>{"{}","null",std::string(1025,'x'),
         R"({"version":1,"preferences":{"clipboardEnabled":false,"stashEnabled":true,"clipboardLimit":0}})",
@@ -182,12 +185,17 @@ void Commands() {
     Files files;shell::DynamicIslandSessionOptions options;options.preferencesPath="mock-island.json";
     shell::DynamicIslandSession session(GetModuleHandleW(nullptr),options,&files);
     auto state=Snapshot(session);const auto defaults=state["preferences"];
+    Check(defaults["clipboardDragHoldMs"]==200,"bridge reports 200 ms default");
     Check(state.size()==9&&state["type"]=="island-tools-state"&&state["items"].empty()&&state["stashCount"]==0&&state["revision"]==0,"initial bridge snapshot matches the exact tools contract");
     Check(!session.HandleTools(L"{\"scope\":\"other\"}")&&!session.HandleTools(std::wstring(1025,L'x')),"foreign and oversized input is ignored");
     for(const Json& value:std::vector<Json>{0,1001,2.5,"10",true,Json::number_unsigned_t(-1)}) {
         state=Set(session,"clipboardLimit",value);
         Check(state["result"]=="applied"&&!state["saved"].get<bool>()&&state["error"]=="invalid"&&state["preferences"]==defaults,"capacity validation does not mutate confirmed settings");
     }
+    state=Set(session,"clipboardDragHoldMs",350);Check(state["saved"]==true&&state["preferences"]["clipboardDragHoldMs"]==350,"bridge saves custom hold time");
+    const auto custom=state["preferences"];
+    for(const Json& value:std::vector<Json>{49,2001,2.5,"200",true})
+        Check(Set(session,"clipboardDragHoldMs",value)["preferences"]==custom,"invalid hold leaves confirmed state unchanged");
     state=Set(session,"clipboardLimit",1000);Check(state["saved"]==true&&state["preferences"]["clipboardLimit"]==1000,"bridge applies the maximum supported capacity");
     state=Set(session,"clipboardEnabled",false);Check(state["saved"]==true&&state["preferences"]["clipboardEnabled"]==false,"clipboard opt-out is confirmed");
     files.failRename=true;const auto confirmed=state["preferences"];

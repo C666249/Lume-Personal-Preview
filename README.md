@@ -1,8 +1,8 @@
 # Lume Desktop
 
-**社区修改版 V5。** 剪贴板长按约 0.4 秒后可拖出文字、原尺寸截图和文件，保留悬停详情、单击复制、快速排序，以及 V4 的五种 Dock 动画、微信通知和应用第四页。
+**社区修改版 V6（1.1.5.6）。** 默认 0.2 秒长按拖出，可在灵动岛工具设置中自定义；软件内检查更新已接入此仓库，支持下载校验与安装。保留 V5 及此前功能。
 
-**[下载本修改版 Windows x64 安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [长按拖出及升级说明](CLIPBOARD-DRAG-V5.md) · [V5 验证范围](docs/verification-v5.md) · [V4 动画](DOCK-ANIMATIONS-V4.md)
+**[下载安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [V6 使用与更新机制](PERSONAL-UPDATES-V6.md) · [验证记录](docs/verification-v6.md)
 
 本仓库由原项目修改而来，并非官方发布。下方原始项目介绍和官方来源保留。
 

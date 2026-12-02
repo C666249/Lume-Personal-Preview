@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include <cwchar>
 
 namespace lume::platform::windows {
 namespace {
@@ -107,9 +108,9 @@ public:
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 5000))
                 return {{}, "update-network"};
             // No caller-supplied URLs and no redirects, even to other official hosts.
-            InternetHandle connection(WinHttpConnect(session.value, L"lumedesktop.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+            InternetHandle connection(WinHttpConnect(session.value, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
             if (!connection.value) return {{}, "update-network"};
-            Request request(WinHttpOpenRequest(connection.value, L"GET", L"/updates.json", nullptr,
+            Request request(WinHttpOpenRequest(connection.value, L"GET", L"/repos/C666249/Lume-Personal-Preview/releases/latest", nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
             if (!request.Attach()) return {{}, "update-network"};
             DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
@@ -121,7 +122,7 @@ public:
                 return {{}, "update-network"};
             if (cancellation.cancelled) return {{}, "update-cancelled"};
             request.Begin();
-            if (!request.Await(WinHttpSendRequest(request.Get(), L"Accept: application/json\r\nAccept-Encoding: identity\r\nCache-Control: no-cache\r\n",
+            if (!request.Await(WinHttpSendRequest(request.Get(), L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\nAccept-Encoding: identity\r\nCache-Control: no-cache\r\n",
                 static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&request)),
                 WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, cancellation, deadline))
                 return {{}, request.Error(cancellation, deadline)};
@@ -247,36 +248,58 @@ public:
             file.value = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file.value == INVALID_HANDLE_VALUE) return {{}, "update-cache"};
             std::wstring url(release.installer.url.begin(), release.installer.url.end());
-            URL_COMPONENTS parts{}; parts.dwStructSize = sizeof(parts);
-            parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = static_cast<DWORD>(-1);
-            if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return {{}, "update-manifest"};
-            const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
-            std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
-            if (parts.dwExtraInfoLength) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
-            InternetHandle session(WinHttpOpen(L"LumeNativeUpdate/1.1.5", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            InternetHandle session(WinHttpOpen(L"LumePersonalUpdate/1.1.5.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
             if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 10000, 15000, 15000)) return {{}, "update-network"};
-            InternetHandle connection(WinHttpConnect(session.value, host.c_str(), parts.nPort, 0));
-            if (!connection.value) return {{}, "update-network"};
-            Request request(WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr,
-                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
-            DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
-            if (!request.Attach() || !WinHttpSetOption(request.Get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects)) ||
-                !WinHttpSetOption(request.Get(), WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled))) return {{}, "update-network"};
             const auto deadline = Clock::now() + std::chrono::minutes(10);
-            request.Begin();
-            if (!request.Await(WinHttpSendRequest(request.Get(), L"Accept-Encoding: identity\r\n", static_cast<DWORD>(-1),
-                WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&request)),
-                WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, cancel, deadline)) return {{}, request.Error(cancel, deadline)};
-            request.Begin();
-            if (!request.Await(WinHttpReceiveResponse(request.Get(), nullptr), WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,
-                cancel, deadline)) return {{}, request.Error(cancel, deadline)};
-            DWORD status = 0, length = sizeof(status);
-            if (!WinHttpQueryHeaders(request.Get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                WINHTTP_HEADER_NAME_BY_INDEX, &status, &length, WINHTTP_NO_HEADER_INDEX)) return {{}, "update-response"};
-            if (status >= 300 && status < 400) return {{}, "update-redirect"};
-            if (status != 200) return {{}, "update-http"};
+            std::unique_ptr<InternetHandle> connection;
+            std::unique_ptr<Request> pendingRequest;
+            bool ready=false;
+            for(unsigned hop=0;hop<4;++hop){
+                pendingRequest.reset();connection.reset();
+                URL_COMPONENTS parts{};parts.dwStructSize=sizeof(parts);
+                parts.dwHostNameLength=parts.dwUrlPathLength=parts.dwExtraInfoLength=static_cast<DWORD>(-1);
+                if(!WinHttpCrackUrl(url.c_str(),0,0,&parts)||parts.nScheme!=INTERNET_SCHEME_HTTPS)return {{},"update-redirect"};
+                const std::wstring host(parts.lpszHostName,parts.dwHostNameLength);
+                std::wstring path(parts.lpszUrlPath,parts.dwUrlPathLength);
+                if(parts.dwExtraInfoLength)path.append(parts.lpszExtraInfo,parts.dwExtraInfoLength);
+                connection=std::make_unique<InternetHandle>(WinHttpConnect(session.value,host.c_str(),parts.nPort,0));
+                if(!connection->value)return {{},"update-network"};
+                pendingRequest=std::make_unique<Request>(WinHttpOpenRequest(connection->value,L"GET",path.c_str(),nullptr,
+                    WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
+                auto& request=*pendingRequest;
+                DWORD redirects=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+                DWORD disabled=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
+                DWORD autologon=WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+                if(!request.Attach()||!WinHttpSetOption(request.Get(),WINHTTP_OPTION_REDIRECT_POLICY,&redirects,sizeof(redirects))||
+                   !WinHttpSetOption(request.Get(),WINHTTP_OPTION_DISABLE_FEATURE,&disabled,sizeof(disabled))||
+                   !WinHttpSetOption(request.Get(),WINHTTP_OPTION_AUTOLOGON_POLICY,&autologon,sizeof(autologon)))return {{},"update-network"};
+                request.Begin();
+                if(!request.Await(WinHttpSendRequest(request.Get(),L"Accept-Encoding: identity\r\n",static_cast<DWORD>(-1),
+                    WINHTTP_NO_REQUEST_DATA,0,0,reinterpret_cast<DWORD_PTR>(&request)),
+                    WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE,cancel,deadline))return {{},request.Error(cancel,deadline)};
+                request.Begin();
+                if(!request.Await(WinHttpReceiveResponse(request.Get(),nullptr),WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,
+                    cancel,deadline))return {{},request.Error(cancel,deadline)};
+                DWORD status=0,length=sizeof(status);
+                if(!WinHttpQueryHeaders(request.Get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+                    WINHTTP_HEADER_NAME_BY_INDEX,&status,&length,WINHTTP_NO_HEADER_INDEX))return {{},"update-response"};
+                if(status>=300&&status<400){
+                    length=0;WinHttpQueryHeaders(request.Get(),WINHTTP_QUERY_LOCATION,WINHTTP_HEADER_NAME_BY_INDEX,nullptr,&length,WINHTTP_NO_HEADER_INDEX);
+                    if(!length||length>16386||length%sizeof(wchar_t))return {{},"update-redirect"};
+                    std::wstring location(length/sizeof(wchar_t),L'\0');
+                    if(!WinHttpQueryHeaders(request.Get(),WINHTTP_QUERY_LOCATION,WINHTTP_HEADER_NAME_BY_INDEX,location.data(),&length,WINHTTP_NO_HEADER_INDEX))return {{},"update-redirect"};
+                    location.resize(wcsnlen(location.c_str(),location.size()));
+                    std::string ascii;ascii.reserve(location.size());
+                    for(const auto c:location){if(c>127)return {{},"update-redirect"};ascii.push_back(static_cast<char>(c));}
+                    if(!IsUpdateRedirectUrl(ascii))return {{},"update-redirect"};
+                    url=std::move(location);continue;
+                }
+                if(status!=200)return {{},"update-http"};
+                ready=true;break;
+            }
+            if(!ready)return {{},"update-redirect"};
+            auto& request=*pendingRequest;
             std::uint64_t received = 0;
             Sha256 hash;
             int reported = -1;

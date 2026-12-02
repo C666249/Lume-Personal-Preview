@@ -7,7 +7,9 @@ const item=(fields={})=>({id:'1',kind:'text',label:'Note',text:'Hello',detail:'5
 const state=(fields={})=>({version:1,type:'island-tools-state',preferences:defaults(),revision:1,items:[item()],stashCount:2,result:'snapshot',saved:false,error:'',...fields});
 
 test('tools defaults and commands keep independent switches, bounded capacity and exact local actions',()=>{
-  assert.deepEqual(defaults(),{clipboardEnabled:true,stashEnabled:true,clipboardLimit:20});
+  assert.deepEqual(defaults(),{clipboardEnabled:true,stashEnabled:true,clipboardLimit:20,clipboardDragHoldMs:200});
+  for(const value of [50,200,2000])assert.ok(validCommand('set',{key:'clipboardDragHoldMs',value}));
+  for(const value of [49,2001,200.5,'200',null,NaN])assert.equal(validCommand('set',{key:'clipboardDragHoldMs',value}),false);
   assert.ok(validCommand('snapshot'));assert.ok(validCommand('watch',{value:true}));assert.ok(validCommand('watch',{value:false}));
   for(const value of [1,20,1000])assert.ok(validCommand('set',{key:'clipboardLimit',value}));
   for(const value of [0,1001,1.5,'20',null,NaN])assert.equal(validCommand('set',{key:'clipboardLimit',value}),false);

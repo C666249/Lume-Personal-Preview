@@ -426,7 +426,8 @@ bool IslandToolsData::TrimHistory(){
     }
     return false;
 }
-void IslandToolsData::ApplyPreferences(bool clipboard,bool stash,std::size_t limit){
+void IslandToolsData::ApplyPreferences(bool clipboard,bool stash,std::size_t limit,unsigned holdMs){
+    clipboardDragHoldMs=holdMs>=50&&holdMs<=2000?holdMs:200;
     clipboardEnabled=clipboard;stashEnabled=stash;clipboardLimit=std::clamp(limit,std::size_t(1),IslandClipboardMaxLimit);
     if(TrimHistory())Changed();
 }

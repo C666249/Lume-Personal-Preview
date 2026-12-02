@@ -3495,7 +3495,7 @@ struct IslandWindow::Impl {
             if(self->page==IslandPage::Clipboard&&self->pressed>=ClipboardItemFirst&&
                self->pressed<ClipboardItemFirst+static_cast<int>(self->tools->history.size()))
                 self->clipboardGesture.Begin(self->tools->history[self->pressed-ClipboardItemFirst]->id,GetTickCount64(),
-                                             self->pressPoint.x,self->pressPoint.y);
+                                             self->pressPoint.x,self->pressPoint.y,self->tools->clipboardDragHoldMs);
             if (self->pressed >= 0) SetCapture(hwnd);
             return 0;
         case WM_MOUSEMOVE: {
