@@ -947,6 +947,12 @@ content.addEventListener("submit", (event) => {
   else if (query) dispatch({ type: "navigate", view: "search", query });
 });
 content.addEventListener("change", (event) => {
+  if(event.target.id==='dock-magnification-curve'){
+    const curve=event.target.value;
+    if(event.target.disabled||!['classic','gaussian'].includes(curve)){syncDockControls(content,state);return;}
+    if(curve!==(state.dock.magnificationCurve??'classic'))request('dock','magnificationCurve',curve);
+    return;
+  }
   if(event.target.id==='dock-animation-effect'){
     const effect=event.target.value;
     if(event.target.disabled||!dockAnimationEffects.includes(effect)){syncDockControls(content,state);return;}

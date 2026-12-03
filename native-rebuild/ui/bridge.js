@@ -699,6 +699,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (['reflectionRatio','reflectionTransparency'].includes(action) && integerIn(value,0,100)) ||
             (action==='iconScale' && integerIn(value,50,120)) ||
             (action==='animationDuration' && integerIn(value,50,2000)) ||
+            (action==='magnificationCurve' && ['classic','gaussian'].includes(value)) ||
             (action==='animationEffect' && ['genie','spring','flip','fold','fade'].includes(value)) ||
             (action==='launchpadScale' && integerIn(value,60,140)) ||
             (action==='launchpadIconScale' && integerIn(value,50,120)) ||

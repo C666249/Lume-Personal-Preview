@@ -99,6 +99,17 @@ std::size_t DockWindow::Hit(const std::vector<dock::Item>& items, float x, float
     }
     return None;
 }
+// Gaussian falloff inspired by MacDock v3.2 DockLayout::ComputeTargetScales.
+// Keep the existing Lume 1.5x headroom and a smooth finite cutoff.
+float DockWindow::GaussianMagnification(float distance, float spacing) {
+    const float t = std::abs(distance) / (IconSize + spacing) / Reach;
+    if (t >= 1.f) return 1.f;
+    constexpr float k = 3.5f;
+    const float edge = std::exp(-k);
+    const float g = (std::exp(-k * t * t) - edge) / (1.f - edge);
+    const float taper = (1.f - t * t);
+    return 1.f + (MaxScale - 1.f) * g * taper;
+}
 float DockWindow::Magnification(float distance, float spacing) {
     const float t = distance / (IconSize + spacing) / Reach;
     if (t >= 1) return 1;
@@ -624,7 +635,9 @@ struct DockWindow::Impl {
             float target = 1;
             if (i == dragged) target = removing ? 0.f : DragScale;
             else if (hovering && dragged == None && gapSlot == None && items[i].kind != dock::Kind::Separator)
-                target = Magnification(std::abs(pointerRest - (slot.x + slot.width / 2)), Spacing());
+                target = look.gaussianMagnification
+                    ? GaussianMagnification(std::abs(pointerRest - (slot.x + slot.width / 2)), Spacing())
+                    : Magnification(std::abs(pointerRest - (slot.x + slot.width / 2)), Spacing());
             moving |= m.scale.Step(target, dt, MagnifyOmega, MagnifyZeta, .0005f, reducedMotion);
             moving |= m.offset.Step(0, dt, SlideOmega, SlideZeta, .05f, reducedMotion);
             moving |= m.lift.Step(i == dragged ? DragLift : 0.f, dt, SlideOmega, SlideZeta, .05f, reducedMotion);

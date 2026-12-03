@@ -375,6 +375,8 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|animation|true", PageCommand::DockAnimationOn},
         {L"v1|dock|animation|false", PageCommand::DockAnimationOff},
         {L"v1|dock|animateRestore|true", PageCommand::DockAnimateRestoreOn},
+        {L"v1|dock|magnificationCurve|classic", PageCommand::DockCurveClassic},
+        {L"v1|dock|magnificationCurve|gaussian", PageCommand::DockCurveGaussian},
         {L"v1|dock|animationEffect|genie", PageCommand::DockEffectGenie},
         {L"v1|dock|animationEffect|spring", PageCommand::DockEffectSpring},
         {L"v1|dock|animationEffect|flip", PageCommand::DockEffectFlip},

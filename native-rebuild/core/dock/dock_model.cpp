@@ -171,6 +171,7 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
     return value.screen >= -1 && value.screen <= 64 && value.iconScale >= MinIconScale && value.iconScale <= MaxIconScale &&
            value.reflectionRatio >= 0 && value.reflectionRatio <= 100 &&
            value.reflectionTransparency >= 0 && value.reflectionTransparency <= 100 &&
+           (value.magnificationCurve=="classic" || value.magnificationCurve=="gaussian") &&
            value.animationDuration>=50 && value.animationDuration<=2000 &&
            (value.animationEffect=="genie" || value.animationEffect=="spring" || value.animationEffect=="flip" ||
             value.animationEffect=="fold" || value.animationEffect=="fade") &&
@@ -190,7 +191,7 @@ bool Encode(const Preferences& value, std::string& output) {
         Json collections = Json::array();
         for (const auto& collection : value.collections)
             collections.push_back({{"id", collection.id}, {"title", collection.title}, {"paths", collection.paths}});
-        auto text = Json{{"version", 1}, {"enabled", value.enabled}, {"frosted", value.frosted},
+        auto data = Json{{"version", 1}, {"enabled", value.enabled}, {"frosted", value.frosted},
                          {"transparent", value.transparent}, {"reflection", value.reflection},
                          {"reflectionRatio", value.reflectionRatio}, {"reflectionTransparency", value.reflectionTransparency},
                          {"systemTray", value.systemTray}, {"controlCenter", value.controlCenter}, {"showRunning", value.showRunning}, {"runningPreview", value.runningPreview},
@@ -205,7 +206,9 @@ bool Encode(const Preferences& value, std::string& output) {
                          {"bottomOffset", value.bottomOffset}, {"iconSpacing", value.iconSpacing},
                          {"lumeVisible", value.lumeVisible}, {"lumePosition", value.lumePosition},
                          {"pinned", value.pinned}, {"added", value.added}, {"order", value.order},
-                         {"collections", collections}, {"dockCollections", value.dockCollections}}.dump();
+                         {"collections", collections}, {"dockCollections", value.dockCollections}};
+        if (value.magnificationCurve != "classic") data["magnificationCurve"] = value.magnificationCurve;
+        auto text = data.dump();
         if (text.size() > MaxPreferencesBytes) return false;
         output = std::move(text);
         return true;
@@ -229,6 +232,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("showStartMenu") ? 1 : 0;
         optional += json.contains("animationDuration") ? 1 : 0;
         optional += json.contains("animationEffect") ? 1 : 0;
+        optional += json.contains("magnificationCurve") ? 1 : 0;
         optional += json.contains("edge") ? 1 : 0;
         for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
@@ -236,6 +240,10 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         if (json.size() != 5u + optional || !json.contains("version") || json.at("version") != 1 ||
             !json.at("enabled").is_boolean() || !json.at("frosted").is_boolean()) return false;
         Preferences value;
+        if (json.contains("magnificationCurve")) {
+            if (!json.at("magnificationCurve").is_string()) return false;
+            value.magnificationCurve = json.at("magnificationCurve").get<std::string>();
+        }
         if (json.contains("animationEffect")) {
             if (!json.at("animationEffect").is_string()) return false;
             value.animationEffect=json.at("animationEffect").get<std::string>();

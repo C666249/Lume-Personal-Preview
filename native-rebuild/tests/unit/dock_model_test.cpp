@@ -27,6 +27,11 @@ int main() {
         const std::wstring command = L"v1|dock|animationEffect|" + std::wstring(effect, effect + std::strlen(effect));
         Check(lume::ui::ParsePageCommand(command) != lume::ui::PageCommand::Invalid, "effect has an accepted native command");
     }
+    Preferences curve, reopenedCurve;
+    curve.magnificationCurve = "gaussian";
+    std::string encodedCurve;
+    Check(Encode(curve, encodedCurve) && Decode(encodedCurve, reopenedCurve, key) && reopenedCurve.magnificationCurve == "gaussian", "Gaussian magnification survives restart");
+    Check(lume::ui::ParsePageCommand(L"v1|dock|magnificationCurve|gaussian") != lume::ui::PageCommand::Invalid, "Gaussian curve has a native command");
     Preferences legacyEffect;
     Check(Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[]})", legacyEffect, key) &&
           legacyEffect.animationEffect == "genie", "legacy preferences retain Genie");

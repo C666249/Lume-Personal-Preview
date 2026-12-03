@@ -28,6 +28,7 @@ struct DockAppearance {
     int iconSpacing = dock::DefaultIconSpacing;
     std::optional<DisplayMonitor> monitor;
     bool animation = false;
+    bool gaussianMagnification = false;
 };
 struct DockSystemTrayStatus {
     std::wstring time;
@@ -113,6 +114,7 @@ public:
     // Magnification for an icon whose resting centre is `distance` DIPs from the pointer
     // (compact: 1 beyond Reach icon slots).
     static float Magnification(float distance, float spacing = Gap);
+    static float GaussianMagnification(float distance, float spacing = Gap);
     // Pinned insertion slot (0..pinned count, excluding items[skip]) for a centre x in rest layout.
     static std::size_t DropSlot(const std::vector<dock::Item>&, float x, std::size_t skip = None, float spacing = Gap);
     // Item under x in the rest layout (bar-relative DIPs).

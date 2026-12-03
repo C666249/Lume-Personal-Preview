@@ -53,6 +53,7 @@ struct Collection {
 };
 struct Preferences {
     std::string animationEffect = "genie";
+    std::string magnificationCurve = "classic";
     bool enabled = false;
     bool frosted = false;
     bool transparent = false;  // no material: a fully transparent bar ("无")

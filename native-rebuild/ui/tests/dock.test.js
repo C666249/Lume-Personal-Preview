@@ -37,6 +37,19 @@ test('all five Dock effects validate and survive native state acknowledgements',
   assert.equal(reduce(initialState(),{type:'host',message:snapshot()}).dock.animationEffect,'genie');
 });
 
+test('Dock Gaussian curve validates and legacy snapshots remain classic',()=>{
+  const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
+  for(const magnificationCurve of ['classic','gaussian']){
+    assert.equal(bridge.send('dock','magnificationCurve',magnificationCurve),true);
+    const message=snapshot({magnificationCurve});
+    assert.equal(validDockState(message),true);
+    assert.equal(reduce(initialState(),{type:'host',message}).dock.magnificationCurve,magnificationCurve);
+  }
+  assert.equal(bridge.send('dock','magnificationCurve','invalid'),false);
+  assert.equal(validDockState(snapshot({magnificationCurve:'invalid'})),false);
+  assert.equal(reduce(initialState(),{type:'host',message:snapshot()}).dock.magnificationCurve,'classic');
+});
+
 test('Dock native icon cache fields must not prevent close acknowledgements reaching the settings page',()=>{
   const message=snapshot({missingIcons:0,iconCachePaths:12,loadStatus:'loaded',result:'applied',saved:true});
   assert.equal(validDockState(message),true);assert.equal(validHostMessage(message),true);
@@ -100,7 +113,7 @@ test('dock state reducer tracks saving, results and errors',()=>{
   let state=reduce(initialState(),{type:'request',scope:'dock',key:'enabled',value:true});
   assert.equal(state.dockStatus,'saving');
   state=reduce(state,{type:'host',message:snapshot({enabled:true,running:true,pinned:2,result:'applied',saved:true,loadStatus:'loaded'})});
-  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{screen:1,screenCount:1,enabled:true,running:true,material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,showRunning:true,runningPreview:false,animation:false,animateRestore:true,animateLaunch:true,animateClose:true,animationDuration:400,animationEffect:'genie',showStartMenu:true,launchpadEnabled:true,edge:'bottom',systemTray:false,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,iconScale:100,position:50,positionMode:'center',positionOffset:0,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
+  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{screen:1,screenCount:1,enabled:true,running:true,material:'liquid-glass',reflection:false,reflectionRatio:50,reflectionTransparency:50,showRunning:true,runningPreview:false,animation:false,animateRestore:true,animateLaunch:true,animateClose:true,animationDuration:400,animationEffect:'genie',magnificationCurve:'classic',showStartMenu:true,launchpadEnabled:true,edge:'bottom',systemTray:false,summonEnabled:false,summonShortcutCode:0,summonHotkeyRegistered:false,iconScale:100,position:50,positionMode:'center',positionOffset:0,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
   state=reduce(state,{type:'host',message:snapshot({error:'limit'})});
   assert.equal(state.dockStatus,'error');assert.match(dockStatus(state),/上限/);
   assert.equal(reduce(initialState(),{type:'unavailable',scope:'all'}).dockStatus,'unavailable');

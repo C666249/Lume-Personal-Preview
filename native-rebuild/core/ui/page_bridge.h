@@ -152,6 +152,7 @@ enum class PageCommand {
     DockRunningIcons, DockRunningPreviews,
     DockAnimationOn, DockAnimationOff,
     DockEffectGenie, DockEffectSpring, DockEffectFlip, DockEffectFold, DockEffectFade,
+    DockCurveClassic, DockCurveGaussian,
     DockAnimateRestoreOn, DockAnimateRestoreOff,
     DockAnimateLaunchOn, DockAnimateLaunchOff,
     DockAnimateCloseOn, DockAnimateCloseOff,

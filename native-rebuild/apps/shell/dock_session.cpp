@@ -462,6 +462,7 @@ struct DockSession::Impl {
         look.bottomOffset = value.bottomOffset;
         look.edge = value.edge;
         look.iconSpacing = value.iconSpacing;
+        look.gaussianMagnification = value.magnificationCurve == "gaussian";
         return look;
     }
     static void ResetLook(dock::Preferences& value) {
@@ -473,6 +474,7 @@ struct DockSession::Impl {
         value.animateRestore = value.animateLaunch = value.animateClose = true;
         value.animationDuration = dock::DefaultAnimationDurationMs;
         value.animationEffect = "genie";
+        value.magnificationCurve = "classic";
         value.showStartMenu = true;
         value.launchpadEnabled = true;
         value.edge = dock::Edge::Bottom;
@@ -504,7 +506,7 @@ struct DockSession::Impl {
             {"material", prefs.transparent ? "none" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
             {"animation",prefs.animation},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
-            {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration},{"animationEffect",prefs.animationEffect}, {"iconScale", prefs.iconScale},
+            {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration},{"animationEffect",prefs.animationEffect}, {"magnificationCurve",prefs.magnificationCurve}, {"iconScale", prefs.iconScale},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
@@ -1429,6 +1431,8 @@ struct DockSession::Impl {
             case PageCommand::DockReflectionOff: next.reflection = false; break;
             case PageCommand::DockAnimationOn: next.animation = true; break;
             case PageCommand::DockAnimationOff: next.animation = false; break;
+            case PageCommand::DockCurveClassic: next.magnificationCurve = "classic"; break;
+            case PageCommand::DockCurveGaussian: next.magnificationCurve = "gaussian"; break;
             case PageCommand::DockEffectGenie: next.animationEffect = "genie"; break;
             case PageCommand::DockEffectSpring: next.animationEffect = "spring"; break;
             case PageCommand::DockEffectFlip: next.animationEffect = "flip"; break;
