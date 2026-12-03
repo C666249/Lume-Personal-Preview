@@ -5,6 +5,7 @@
 #include "platform/windows/dock/dock_sources.h"
 #include "platform/windows/shell_location.h"
 #include "platform/windows/dock/dock_window.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/dock/launchpad_window.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
@@ -38,7 +39,7 @@ namespace lume::shell {
 using namespace platform::windows;
 namespace {
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
-constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
+constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4, RecoveryTimer = 0x7b7;
 constexpr int SummonHotkeyId = 0x7b6;
 // LumeWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
@@ -135,6 +136,36 @@ struct DockSession::Impl {
     std::string collectionId;
     std::string popupId;
     bool stopped = false, applying = false, ready = false, gameIdle = false;
+    std::string failureStage;
+    unsigned recoveryAttempts = 0;
+    bool animationPending = false;
+    bool RuntimeFailure(const std::string& stage, DWORD code = 0) {
+        failureStage = stage;
+        diag::Log("dock-startup", "failed stage="+stage+" code="+std::to_string(code)+
+            " shellReady="+std::to_string(GetShellWindow()!=nullptr));
+        return false;
+    }
+    void ScheduleRecovery() {
+        if (stopped || !prefs.enabled || !CreateHelper()) return;
+        // At most one timer. Back off to 30 seconds while preserving enabled
+        // intent; never save a temporary failure as a disabled preference.
+        constexpr unsigned delays[]{1000,2000,4000,8000,15000,30000};
+        const unsigned delay=delays[std::min<unsigned>(recoveryAttempts,5)];
+        if(recoveryAttempts<6)++recoveryAttempts;
+        if(!SetTimer(helper,RecoveryTimer,delay,nullptr)) {
+            diag::Log("dock-startup","recovery timer failed code="+std::to_string(GetLastError()));
+        } else diag::Log("dock-startup","recovery scheduled delayMs="+std::to_string(delay));
+    }
+    void RuntimeSettled() {
+        UpdateSummonHotkey();
+        error=animationPending?"animation":"";
+        if(animationPending)ScheduleRecovery();
+        else {
+            if(recoveryAttempts)diag::Log("dock-startup","recovered running=true");
+            recoveryAttempts=0;failureStage.clear();
+            if(helper)KillTimer(helper,RecoveryTimer);
+        }
+    }
     HWND helper = nullptr;
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr;
     HHOOK summonMouseHook = nullptr;
@@ -568,7 +599,7 @@ struct DockSession::Impl {
             if (!inventory.empty() && inventory != screens) { inventoryChanged = true; screens = std::move(inventory); }
         }
         auto desired = Targets();
-        if (desired.empty()) return false;
+        if (desired.empty()) return RuntimeFailure("display-inventory");
         const bool moved = desired != projected;
         auto running = dock_sources::RunningApps();
         // The right side represents open apps independently of pinned shortcuts
@@ -599,7 +630,10 @@ struct DockSession::Impl {
         auto look = Look(prefs);
         for (std::size_t slot = 0; slot < projected.size(); ++slot) {
             look.monitor = projected[slot];
-            if (!docks[slot]->Show(items, look)) { error = "runtime"; return false; }
+            if (!docks[slot]->Show(items, look)) {
+                error = "runtime";
+                return RuntimeFailure(std::string("window/")+docks[slot]->FailureStage(),docks[slot]->FailureCode());
+            }
         }
         // Ready in the background so the first click only shows the panel.
         if (prefs.controlCenter) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
@@ -742,6 +776,17 @@ struct DockSession::Impl {
             if (!self->gameIdle && self->ready && self->prefs.launchpadEnabled && self->ActiveDock().Visible()) self->launchpad.Prepare(self->ActiveDock().ScreenBounds(), self->prefs.frosted, self->prefs.edge);
             return 0;
         }
+        if (self && message == WM_TIMER && w == RecoveryTimer) {
+            KillTimer(hwnd,RecoveryTimer);
+            if(self->stopped || !self->prefs.enabled)return 0;
+            if(self->gameIdle){self->ScheduleRecovery();return 0;}
+            if(self->ready && self->ActiveDock().Visible() && self->animationPending) {
+                self->ConfigureMotion(self->prefs);
+                self->RuntimeSettled();
+            } else self->Restore();
+            if(self->notify)self->notify(self->State(),false);
+            return 0;
+        }
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             if (self->gameIdle && !self->summoned) return 0;
@@ -753,6 +798,7 @@ struct DockSession::Impl {
     }
     bool Runtime(const dock::Preferences& value) {
         if (!value.enabled) {
+            recoveryAttempts = 0; animationPending = false;
             ready = false;
             launchpad.Stop();
             collectionPopup.Stop();
@@ -761,17 +807,21 @@ struct DockSession::Impl {
             items.clear();
             return animation.Stop();
         }
-        if (!CreateHelper()) return false;
+        if (!CreateHelper()) return RuntimeFailure("helper-window",GetLastError());
         ready = true;
         if (!Refresh(true)) return false;
         if (value.launchpadEnabled) {
             launchpad.SetFrosted(value.frosted);
-            if (!launchpad.SetAppearance(value.launchpadScale, value.launchpadIconScale)) return false;
+            if (!launchpad.SetAppearance(value.launchpadScale, value.launchpadIconScale)) return RuntimeFailure("launchpad-appearance");
             launchpad.SetMaximized(value.launchpadMaximized);
         } else {
             launchpad.Stop();
         }
-        return ActiveDock().Visible() && ConfigureMotion(value);
+        if (!ActiveDock().Visible()) return RuntimeFailure("window-visible");
+        // Animation is optional. A cold graphics driver / hook timeout must
+        // not tear down a successfully shown Dock.
+        ConfigureMotion(value);
+        return true;
     }
     bool ConfigureMotion(const dock::Preferences& value) {
         minimize_animation::Preferences motion;
@@ -786,7 +836,21 @@ struct DockSession::Impl {
         motion.launch = value.animateLaunch;
         motion.close = value.animateClose;
         motion.unhideTaskbar = false;
-        return animation.Configure(motion);
+        const bool ok=animation.Configure(motion);
+        animationPending=!ok && motion.enabled;
+        if (!ok) {
+            const auto status=animation.Snapshot();
+            diag::Log("dock-startup",std::string("animation detail=")+MinimizeStartupStageName(status.startupStage)+
+                " architecture="+std::to_string(status.startupArchitecture)+" hresult="+std::to_string(status.startupHresult)+
+                " waitMs="+std::to_string(status.startupWaitMs));
+            return RuntimeFailure(std::string("animation/")+MinimizeAnimationErrorName(status.error),status.systemError);
+        }
+        if(motion.enabled) {
+            const auto status=animation.Snapshot();
+            diag::Log("dock-startup","animation ready hosts="+std::to_string(status.hostCount)+
+                " waitMs="+std::to_string(status.startupWaitMs));
+        }
+        return true;
     }
     void SetGameIdle(bool idle) {
         if (gameIdle==idle) return;
@@ -805,20 +869,32 @@ struct DockSession::Impl {
             Refresh(true);
         }
         ConfigureMotion(prefs);
+        RuntimeSettled();
     }
     bool Restore() {
         if (stopped) return false;
+        const auto startedAt=GetTickCount64();
+        diag::Log("dock-startup","restore begin enabled="+std::to_string(prefs.enabled)+
+            " animation="+std::to_string(prefs.animation)+" shellReady="+std::to_string(GetShellWindow()!=nullptr));
+        if(helper)KillTimer(helper,RecoveryTimer);
+        failureStage.clear();
         applying = true;
         ResolveTargets();
         const bool ok = Runtime(prefs);
         applying = false;
-        if (!ok) { Runtime({}); error = "runtime"; }
-        else { UpdateSummonHotkey(); error.clear(); }
+        if (!ok) {
+            const auto attempts=recoveryAttempts;
+            Runtime({}); recoveryAttempts=attempts;
+            error = "runtime"; ScheduleRecovery();
+        } else RuntimeSettled();
+        diag::Log("dock-startup","restore end running="+std::to_string(Running())+
+            " animationPending="+std::to_string(animationPending)+" elapsedMs="+std::to_string(GetTickCount64()-startedAt));
         return ok;
     }
     bool Apply(dock::Preferences next) {
         if (stopped || applying || !dock::Valid(next, pathKey)) return false;
         applying = true;
+        if(helper)KillTimer(helper,RecoveryTimer);
         const auto previous = prefs;
         if (next.edge != prefs.edge) {
             collectionPopup.Hide();
@@ -835,11 +911,11 @@ struct DockSession::Impl {
             UpdateSummonHotkey();
             error = rollback ? (ok ? "save" : "runtime") : "rollback";
             applying = false;
+            if(previous.enabled && (!rollback || animationPending))ScheduleRecovery();
             return false;
         }
-        UpdateSummonHotkey();
         load = "loaded";
-        error.clear();
+        RuntimeSettled();
         applying = false;
         SyncPopup();
         return true;

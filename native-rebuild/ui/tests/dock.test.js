@@ -12,6 +12,12 @@ const snapshot=(fields={})=>({version:1,type:'dock-state',enabled:false,running:
   position:50,bottomOffset:0,iconSpacing:10,
   pinned:0,added:0,materialStatus:'inactive',loadStatus:'fresh',error:'',result:'snapshot',saved:false,...fields});
 
+test('transient startup and animation failures describe automatic recovery',()=>{
+  setLanguage('zh-CN');
+  assert.match(dockStatus({...initialState(),dockStatus:'error',dockError:'runtime'}),/自动重试/);
+  assert.match(dockStatus({...initialState(),dockStatus:'error',dockError:'animation'}),/Dock.*正常显示/);
+});
+
 test('all five Dock effects validate and survive native state acknowledgements',()=>{
   const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
   for(const animationEffect of ['genie','spring','flip','fold','fade']){

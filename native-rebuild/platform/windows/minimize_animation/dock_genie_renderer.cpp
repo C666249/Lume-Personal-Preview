@@ -65,22 +65,32 @@ struct Renderer::Impl {
         playing.clear();
         if (receiver) DestroyWindow(receiver);
     }
+    void Stage(StartupStage value) { if(state)InterlockedExchange(&state->startupStage,static_cast<LONG>(value)); }
+    bool Result(HRESULT value) {
+        if(FAILED(value)&&state)InterlockedExchange(&state->startupHresult,static_cast<LONG>(value));
+        return SUCCEEDED(value);
+    }
     bool Device() {
+        Stage(StartupStage::Device);
         D3D_FEATURE_LEVEL level{};
         if (FAILED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr,0,D3D11_SDK_VERSION,&device,&level,&context)) &&
-            FAILED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            !Result(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr,0,D3D11_SDK_VERSION,&device,&level,&context))) return false;
+        Stage(StartupStage::Composition);
         ComPtr<IDXGIDevice> dxgi;
         ComPtr<IDXGIAdapter> adapter;
-        if (FAILED(device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
-            FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))) ||
-            FAILED(DCompositionCreateDevice(dxgi.Get(),IID_PPV_ARGS(&composition)))) return false;
+        if (!Result(device.As(&dxgi)) || !Result(dxgi->GetAdapter(&adapter)) ||
+            !Result(adapter->GetParent(IID_PPV_ARGS(&factory))) ||
+            !Result(DCompositionCreateDevice(dxgi.Get(),IID_PPV_ARGS(&composition)))) return false;
         ComPtr<ID3DBlob> v,p;
-        if (FAILED(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"vs","vs_4_0",0,0,&v,nullptr)) ||
-            FAILED(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"ps","ps_4_0",0,0,&p,nullptr)) ||
-            FAILED(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs)) ||
-            FAILED(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps))) return false;
+        Stage(StartupStage::VertexShader);
+        if (!Result(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"vs","vs_4_0",0,0,&v,nullptr))) return false;
+        Stage(StartupStage::PixelShader);
+        if (!Result(D3DCompile(Shader,sizeof(Shader),nullptr,nullptr,nullptr,"ps","ps_4_0",0,0,&p,nullptr))) return false;
+        Stage(StartupStage::Pipeline);
+        if (!Result(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs)) ||
+            !Result(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps))) return false;
         D3D11_BUFFER_DESC buffer{};
         buffer.ByteWidth=sizeof(Constants); buffer.Usage=D3D11_USAGE_DEFAULT;
         buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
@@ -91,9 +101,9 @@ struct Renderer::Impl {
         D3D11_RASTERIZER_DESC rasterDesc{};
         rasterDesc.CullMode=D3D11_CULL_NONE; rasterDesc.FillMode=D3D11_FILL_SOLID;
         rasterDesc.DepthClipEnable=TRUE;
-        return SUCCEEDED(device->CreateBuffer(&buffer,nullptr,&parameters)) &&
-               SUCCEEDED(device->CreateSamplerState(&sample,&sampler)) &&
-               SUCCEEDED(device->CreateRasterizerState(&rasterDesc,&raster));
+        return Result(device->CreateBuffer(&buffer,nullptr,&parameters)) &&
+               Result(device->CreateSamplerState(&sample,&sampler)) &&
+               Result(device->CreateRasterizerState(&rasterDesc,&raster));
     }
     bool Draw(Playback& a,float fraction) {
         const bool outgoing=a.motion==Motion::Close || a.motion==Motion::Minimize;
@@ -215,12 +225,15 @@ Renderer::Renderer():impl_(std::make_unique<Impl>()) {}
 Renderer::~Renderer()=default;
 bool Renderer::Start(SharedControl& state) {
     impl_->state=&state;
+    impl_->Stage(StartupStage::WindowClass);
     WNDCLASSW wc{}; wc.lpfnWndProc=OverlayProc; wc.hInstance=GetModuleHandleW(nullptr);
     wc.lpszClassName=OverlayClass;
     if (!RegisterClassW(&wc)) return false;
     wc.lpfnWndProc=Impl::Receive;
     wc.lpszClassName=L"LumeDockGenieReceiver";
-    if (!impl_->Device() || !RegisterClassW(&wc)) return false;
+    if (!impl_->Device()) return false;
+    impl_->Stage(StartupStage::Receiver);
+    if (!RegisterClassW(&wc)) return false;
     impl_->receiver=CreateWindowW(wc.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,wc.hInstance,impl_.get());
     InterlockedExchange(&state.rendererWindow,HandleToLong(impl_->receiver));
     return impl_->receiver!=nullptr;

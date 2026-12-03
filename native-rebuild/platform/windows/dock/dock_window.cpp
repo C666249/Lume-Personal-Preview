@@ -308,6 +308,11 @@ struct DockWindow::Impl {
         const float size = IconSize * frame.scale.value;
         return Physical({barLeft + Visual(index), Headroom + BarHeight - IconBottom - size - frame.lift.value, size, size});
     }
+    const char* failureStage = "none";
+    DWORD failureCode = 0;
+    bool Failed(const char* stage, DWORD code = 0) {
+        failureStage = stage; failureCode = code; return false;
+    }
     bool Register(const wchar_t* name) {
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
@@ -319,14 +324,14 @@ struct DockWindow::Impl {
     }
     bool Create() {
         if (icons) return true;
-        if (!Register(IconClass) || !Register(BarClass)) return false;
+        if (!Register(IconClass) || !Register(BarClass)) return Failed("window-class", GetLastError());
         bar = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, BarClass, L"Lume Dock",
                               WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, this);
         icons = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, IconClass, L"Lume Dock", WS_POPUP,
                                 0, 0, 1, 1, nullptr, nullptr, instance, this);
-        if (!bar || !icons) { Stop(); return false; }
+        if (!bar || !icons) { const auto code=GetLastError(); Stop(); return Failed("window-create",code); }
         if(!window_layer::Register(icons,window_layer::Kind::Desktop)||
-           !window_layer::Register(bar,window_layer::Kind::Desktop,icons)){Stop();return false;}
+           !window_layer::Register(bar,window_layer::Kind::Desktop,icons)){Stop();return Failed("window-policy");}
         desktopLayer.Start(icons, bar);
         iconCanvas = std::make_unique<WidgetCanvas>();
         barCanvas = std::make_unique<WidgetCanvas>();
@@ -520,6 +525,7 @@ struct DockWindow::Impl {
         } else if (Paint()) desktopLayer.Place();  // The new glass surface joins the pair.
     }
     bool Show(std::vector<dock::Item> next, const DockAppearance& nextLook) {
+        failureStage = "none"; failureCode = 0;
         if (!Create()) return false;
         // A periodic refresh must not cancel a drag; apply it when the drag ends.
         if (dragged != None) { pending = std::move(next); pendingLook = nextLook; hasPending = true; return true; }
@@ -575,7 +581,7 @@ struct DockWindow::Impl {
             // Let the session retry if a monitor/D2D transition temporarily
             // prevents the new surface from being prepared.
             visible = false;
-            return false;
+            return Failed("position-or-bar-canvas");
         }
         const float newOrigin = AlongOrigin();
         anchor = {visible && !horizontalPositionChanged ? oldLeft - newOrigin : RestAnchor(), 0};
@@ -592,7 +598,7 @@ struct DockWindow::Impl {
             // logically-running but unrendered Dock that future refreshes
             // would incorrectly skip.
             visible = false;
-            return false;
+            return false; // Paint records the failing substage.
         }
         RestackVisible();
         Animate();
@@ -634,13 +640,13 @@ struct DockWindow::Impl {
         return std::min(widget_corner::Resolve(glass_scope::Dock, static_cast<float>(CornerRadius)), BarHeight / 2.f);
     }
     bool Paint() {
-        if (!icons || !visible || !iconCanvas) return false;
+        if (!icons || !visible || !iconCanvas) return Failed("paint-window-state");
         if (look.reflection) {
             for (auto it = mirrors.begin(); it != mirrors.end();)
                 it = it->second.first.expired() ? mirrors.erase(it) : std::next(it);
         }
         if (!iconCanvas->Begin(Vertical() ? SurfaceDepth : overlayWidth, Vertical() ? overlayWidth : SurfaceDepth, dpi)) {
-            visible = false; return false;
+            visible = false; return Failed("icon-canvas-begin");
         }
         // A near-transparent body over the bar keeps it hit-testable; the
         // headroom stays fully transparent and passes clicks through.
@@ -649,7 +655,7 @@ struct DockWindow::Impl {
         const auto barRect = ScreenRect(body);
         const POINT barOrigin{barRect.left, barRect.top};
         const SIZE barSize{std::lround(Px(body.width)), std::lround(Px(body.height))};
-        if (!barSurface.Compose(bar, barOrigin, barSize)) { visible = false; return false; }
+        if (!barSurface.Compose(bar, barOrigin, barSize)) { visible = false; return Failed("bar-surface-compose"); }
         UpdateThumbnails(barOrigin);
         std::size_t labelled = None;
         for (const auto i : order) {
@@ -661,7 +667,7 @@ struct DockWindow::Impl {
         if (dragged != None) PaintGhost();
         if (!iconCanvas->Finish(iconBitmap) || !iconSurface.Present(icons, iconBitmap, &overlayOrigin)) {
             visible = false;
-            return false;
+            return Failed("icon-surface-present");
         }
         PublishSlots();
         if (look.transparent || desktopLayer.Covered()) return true;  // "无": no glass under the icons
@@ -1619,6 +1625,8 @@ void DockWindow::RequestPaint() {
 HWND DockWindow::Handle() const { return impl_->icons; }
 HWND DockWindow::BarHandle() const { return impl_->bar; }
 bool DockWindow::Visible() const { return impl_->visible; }
+const char* DockWindow::FailureStage() const { return impl_->failureStage; }
+DWORD DockWindow::FailureCode() const { return impl_->failureCode; }
 void DockWindow::RefreshDesktopLayer() { impl_->RestackVisible(); }
 bool DockWindow::LayersVisible() const {
     // Hidden under a maximized window still counts: it returns by itself.

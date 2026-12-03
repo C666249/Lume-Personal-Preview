@@ -174,7 +174,8 @@ export function dockStatus(state) {
   if(state.dockStatus==='unavailable')return t('桌面宿主未连接，Dock 设置未保存','Desktop host disconnected. Dock settings were not saved.');
   if(state.dockStatus==='error')return {
     screen:t('所选屏幕未连接，请重新选择','The selected screen is disconnected. Choose another screen.'),
-    runtime:t('Dock 启动失败，请检查安装文件','Could not start the Dock. Check the installation files.'),
+    runtime:t('Dock 暂时启动失败，正在自动重试','Dock could not start yet. Retrying automatically.'),
+    animation:t('Dock 正常显示；动画暂不可用，正在自动重试','The Dock is visible. Animations are temporarily unavailable and will retry automatically.'),
     save:t('Dock 设置保存失败，请重试','Could not save Dock settings. Please try again.'),
     rollback:t('Dock 恢复失败，请重新启用','Could not restore the Dock. Enable it again.'),
     launchpad:t('启动台打开失败，请确认屏幕空间足够','Could not open the launchpad. Make sure the screen has enough space.'),

@@ -113,6 +113,7 @@ struct MinimizeAnimationRuntime::Impl {
         last.error=error; last.systemError=system; return false;
     }
     bool StartOne(unsigned bits, const minimize_animation::Preferences& p) {
+        last.startupArchitecture=bits;
         auto host=std::make_unique<Instance>(); host->bits=bits;host->api=api;
         const auto mapName=ObjectName(bits,L"Control");
         host->mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,
@@ -175,7 +176,11 @@ struct MinimizeAnimationRuntime::Impl {
         const bool resumed=ResumeThread(pi.hThread)!=static_cast<DWORD>(-1);
         const DWORD resumeError=GetLastError();CloseHandle(pi.hThread);
         if (!resumed) return Fail(MinimizeAnimationError::StartProcess,resumeError);
+        const auto beforeWait=GetTickCount64();
         const DWORD waited=WaitForMultipleObjects(2,waits,FALSE,timings.readyTimeoutMs);
+        last.startupWaitMs=static_cast<DWORD>(GetTickCount64()-beforeWait);
+        last.startupStage=static_cast<unsigned>(Read(s.startupStage));
+        last.startupHresult=static_cast<DWORD>(Read(s.startupHresult));
         const LONG error=Read(s.startupError), hooks=Read(s.installedHooks);
         if (waited != WAIT_OBJECT_0 || error || hooks!=2)
             return Fail(MinimizeAnimationError::HookInstall,error ? static_cast<DWORD>(error) : ERROR_TIMEOUT);
@@ -282,6 +287,23 @@ bool MinimizeAnimationRuntime::Configure(const minimize_animation::Preferences& 
 bool MinimizeAnimationRuntime::Stop() { return impl_->Stop(); }
 MinimizeAnimationSnapshot MinimizeAnimationRuntime::Snapshot() const { return impl_->Snapshot(); }
 unsigned MinimizeAnimationRuntime::PendingCleanup() {return Pending().Reap();}
+const char* MinimizeStartupStageName(unsigned stage) noexcept {
+    switch(static_cast<StartupStage>(stage)) {
+    case StartupStage::WindowClass:return "window-class";
+    case StartupStage::Device:return "d3d-device";
+    case StartupStage::Composition:return "dcomp-device";
+    case StartupStage::VertexShader:return "vertex-shader";
+    case StartupStage::PixelShader:return "pixel-shader";
+    case StartupStage::Pipeline:return "shader-pipeline";
+    case StartupStage::Receiver:return "receiver-window";
+    case StartupStage::HookLibrary:return "hook-library";
+    case StartupStage::HookExports:return "hook-exports";
+    case StartupStage::CbtHook:return "cbt-hook";
+    case StartupStage::ShownHook:return "shown-hook";
+    case StartupStage::Ready:return "ready";
+    default:return "host-launch";
+    }
+}
 const char* MinimizeAnimationErrorName(MinimizeAnimationError error) noexcept {
     switch(error) {
         case MinimizeAnimationError::None:return "";

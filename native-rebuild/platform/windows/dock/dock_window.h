@@ -99,6 +99,9 @@ public:
     HWND Handle() const;       // icon layer (input)
     HWND BarHandle() const;    // glass bar
     bool Visible() const;
+    // Technical startup diagnostics; contains no application paths or content.
+    const char* FailureStage() const;
+    DWORD FailureCode() const;
     // Logical visibility is kept separately from the native windows because
     // Explorer can hide/recreate its desktop band while the Dock is running.
     bool LayersVisible() const;

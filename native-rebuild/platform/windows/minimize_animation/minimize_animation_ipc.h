@@ -5,7 +5,9 @@
 #include <string>
 
 namespace lume::platform::windows::minimize_detail {
-constexpr LONG ProtocolVersion = 2;
+constexpr LONG ProtocolVersion = 3;
+enum class StartupStage : LONG { None, WindowClass, Device, Composition, VertexShader, PixelShader,
+    Pipeline, Receiver, HookLibrary, HookExports, CbtHook, ShownHook, Ready };
 constexpr DWORD HostDrainTimeoutMs = 2000;
 template<class Function> Function Procedure(HMODULE module,const char* name) noexcept {
     const FARPROC address=GetProcAddress(module,name);
@@ -20,7 +22,7 @@ constexpr unsigned NativeBits = 64;
 constexpr unsigned NativeBits = 32;
 #endif
 inline std::wstring ObjectName(unsigned bits, const wchar_t* suffix) {
-    return L"Local\\Lume.MinimizeAnimation.v2."+std::to_wstring(bits)+L"."+suffix;
+    return L"Local\\Lume.MinimizeAnimation.v3."+std::to_wstring(bits)+L"."+suffix;
 }
 // Cross-bitness wire format. No pointers, size_t, bool, or compiler STL types.
 // Single settings writer (Shell); readers use the Interlocked sequence.
@@ -54,6 +56,7 @@ struct SharedControl {
     volatile LONG dockFrames, dockCompleted, dockClosed, dockZoomed;
     volatile LONG hostPid;
     volatile LONG startupError;
+    volatile LONG startupStage, startupHresult;
     volatile LONG installedHooks;
     volatile LONG minimized;
     volatile LONG restored;

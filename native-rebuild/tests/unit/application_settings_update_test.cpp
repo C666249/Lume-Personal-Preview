@@ -10,16 +10,16 @@ void Check(bool ok, const char* reason) {
 }
 }
 int main() {
-    Check(std::string(CurrentVersion) == "1.1.5.6", "personal revision has its own update version");
-    auto github=nlohmann::json{{"tag_name","v1.1.5-preview.7"},{"draft",false},{"prerelease",false},
-        {"assets",nlohmann::json::array({{{"name","Lume-Preview-V7-Setup-x64.exe"},{"state","uploaded"},{"size",1024},
-        {"browser_download_url","https://github.com/C666249/Lume-Personal-Preview/releases/download/v1.1.5-preview.7/Lume-Preview-V7-Setup-x64.exe"},
+    Check(std::string(CurrentVersion) == "1.1.5.7", "personal revision has its own update version");
+    auto github=nlohmann::json{{"tag_name","v1.1.5-preview.8"},{"draft",false},{"prerelease",false},
+        {"assets",nlohmann::json::array({{{"name","Lume-Preview-V8-Setup-x64.exe"},{"state","uploaded"},{"size",1024},
+        {"browser_download_url","https://github.com/C666249/Lume-Personal-Preview/releases/download/v1.1.5-preview.8/Lume-Preview-V8-Setup-x64.exe"},
         {"digest","sha256:"+std::string(64,'a')}}})}};
     const auto personal=EvaluateGitHubRelease(github.dump());
-    Check(personal.error.empty()&&personal.update.status=="available"&&personal.update.version=="1.1.5.7"&&personal.installer.size==1024,
+    Check(personal.error.empty()&&personal.update.status=="available"&&personal.update.version=="1.1.5.8"&&personal.installer.size==1024,
           "GitHub release maps to numeric revision and verified installer");
-    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.7").update.status=="current","equal revisions are current");
-    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.8").update.status=="current","older release cannot downgrade");
+    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.8").update.status=="current","equal revisions are current");
+    Check(EvaluateGitHubRelease(github.dump(),"1.1.5.9").update.status=="current","older release cannot downgrade");
     for(const auto* bad:{"https://github.com/other/repo/releases/download/v1/x.exe", "https://github.com/C666249/Lume-Personal-Preview.evil/releases/download/a/b.exe"}){
         auto invalid=github;invalid["assets"][0]["browser_download_url"]=bad;
         Check(!EvaluateGitHubRelease(invalid.dump()).error.empty(),"foreign installer rejected");

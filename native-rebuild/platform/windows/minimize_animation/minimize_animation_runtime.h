@@ -26,6 +26,8 @@ struct MinimizeAnimationSnapshot {
     DWORD lastTargetPid = 0;
     MinimizeAnimationError error = MinimizeAnimationError::None;
     DWORD systemError = 0;
+    unsigned startupArchitecture = 0, startupStage = 0;
+    DWORD startupHresult = 0, startupWaitMs = 0;
 };
 struct MinimizeAnimationTimings {
     DWORD readyTimeoutMs = 5000, stopTimeoutMs = 7000, finalExitTimeoutMs = 2000;
@@ -55,4 +57,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 const char* MinimizeAnimationErrorName(MinimizeAnimationError) noexcept;
+const char* MinimizeStartupStageName(unsigned) noexcept;
 }

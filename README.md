@@ -1,8 +1,8 @@
 # Lume Desktop
 
-**社区修改版 V6（1.1.5.6）。** 默认 0.2 秒长按拖出，可在灵动岛工具设置中自定义；软件内检查更新已接入此仓库，支持下载校验与安装。保留 V5 及此前功能。
+**社区修改版 V7（1.1.5.7）。** 修复 Dock 开机首次启动失败后无法自动恢复；动画启动失败时保留 Dock 显示，并增加分步骤诊断日志。保留 V6 的 0.2 秒长按拖出、自定义响应时间及仓库内更新功能。
 
-**[下载安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [V6 使用与更新机制](PERSONAL-UPDATES-V6.md) · [验证记录](docs/verification-v6.md)
+**[下载安装包](https://github.com/C666249/Lume-Personal-Preview/releases/latest)** · [V7 启动修复说明](DOCK-STARTUP-V7.md) · [更新机制](PERSONAL-UPDATES-V6.md) · [验证记录](docs/verification-v7.md)
 
 本仓库由原项目修改而来，并非官方发布。下方原始项目介绍和官方来源保留。
 

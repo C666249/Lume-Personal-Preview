@@ -36,19 +36,26 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         path.resize(size);
         path=(std::filesystem::path(path).parent_path()/
              (L"LumeMinimizeHook"+std::to_wstring(NativeBits)+L".dll")).wstring();
+        InterlockedExchange(&state->startupStage,static_cast<LONG>(StartupStage::HookLibrary));
         hookModule=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (hookModule) {
+            InterlockedExchange(&state->startupStage,static_cast<LONG>(StartupStage::HookExports));
             const auto cbtProc=Procedure<HOOKPROC>(hookModule,"LumeMinimizeCbt");
             const auto shownProc=Procedure<HOOKPROC>(hookModule,"LumeMinimizeShown");
             if (cbtProc && shownProc) {
+                InterlockedExchange(&state->startupStage,static_cast<LONG>(StartupStage::CbtHook));
                 cbt=SetWindowsHookExW(WH_CBT,cbtProc,hookModule,state->targetThread);
-                if (cbt) shown=SetWindowsHookExW(WH_CALLWNDPROCRET,shownProc,hookModule,state->targetThread);
+                if (cbt) {
+                    InterlockedExchange(&state->startupStage,static_cast<LONG>(StartupStage::ShownHook));
+                    shown=SetWindowsHookExW(WH_CALLWNDPROCRET,shownProc,hookModule,state->targetThread);
+                }
                 error=cbt && shown ? ERROR_SUCCESS : GetLastError();
             } else error=ERROR_PROC_NOT_FOUND;
         } else error=GetLastError();
     }
     InterlockedExchange(&state->installedHooks,(cbt?1:0)+(shown?1:0));
     InterlockedExchange(&state->startupError,static_cast<LONG>(error));
+    if (!error) InterlockedExchange(&state->startupStage,static_cast<LONG>(StartupStage::Ready));
     if (ready) SetEvent(ready);
     if (!error) {
         HANDLE waits[]={stop,owner}; bool quit=false;
