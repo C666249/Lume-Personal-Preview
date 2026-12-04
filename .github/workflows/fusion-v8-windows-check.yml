@@ -21,7 +21,7 @@ jobs:
           node-version: '24'
       - name: Run UI tests
         working-directory: native-rebuild/ui
-        run: node --test tests/
+        run: node --test 'tests/**/*.test.js'
       - name: Configure and compile native build
         id: compile
         if: ${{ !cancelled() }}
@@ -31,9 +31,9 @@ jobs:
           @echo off
           chcp 65001 >nul
           set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-          for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
+          for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
           if not defined VSINSTALL exit /b 1
-          call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 || exit /b 1
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           where cl || exit /b 1
           where ninja || exit /b 1
           cmake --preset windows-release || exit /b 1
