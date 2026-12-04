@@ -1,0 +1,52 @@
+name: Lume V8 Windows build only
+
+on:
+  push:
+    branches: [fusion-v8-dev]
+    paths: [.github/workflows/fusion-v8-windows-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-check:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run UI tests
+        working-directory: native-rebuild/ui
+        run: node --test tests/
+      - name: Configure and compile native build
+        id: compile
+        if: ${{ !cancelled() }}
+        shell: cmd
+        working-directory: native-rebuild
+        run: |
+          @echo off
+          chcp 65001 >nul
+          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
+          if not defined VSINSTALL exit /b 1
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 || exit /b 1
+          where cl || exit /b 1
+          where ninja || exit /b 1
+          cmake --preset windows-release || exit /b 1
+          cmake --build --preset windows-release || exit /b 1
+      - name: Run native tests
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        working-directory: native-rebuild
+        run: ctest --preset windows-release
+      - name: Save compiled candidate (not an installer)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-V8-Windows-build-only
+          path: build-artifacts/native-rebuild/release/
+          if-no-files-found: error
+          retention-days: 7
