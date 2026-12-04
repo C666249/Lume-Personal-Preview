@@ -12,6 +12,10 @@ jobs:
   windows-check:
     runs-on: windows-2025
     timeout-minutes: 45
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,7 +23,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Run focused Dock UI tests
+        working-directory: native-rebuild/ui
+        run: node --test tests/dock.test.js
       - name: Run UI tests
+        if: ${{ !cancelled() }}
         working-directory: native-rebuild/ui
         run: node --test 'tests/**/*.test.js'
       - name: Configure and compile native build
@@ -36,8 +44,16 @@ jobs:
           call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
           where cl || exit /b 1
           where ninja || exit /b 1
-          cmake --preset windows-release || exit /b 1
+          cmake --preset windows-release "-DLUME_MINIMIZE_POWERSHELL:FILEPATH=%SystemRoot%/System32/WindowsPowerShell/v1.0/powershell.exe" || exit /b 1
           cmake --build --preset windows-release || exit /b 1
+      - name: Save companion build log if native compile fails
+        if: ${{ !cancelled() && steps.compile.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-V8-companion-build-log
+          path: build-artifacts/native-rebuild/release/minimize-host-build-32.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Run native tests
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         working-directory: native-rebuild
